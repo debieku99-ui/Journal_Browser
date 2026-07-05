@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>醫學文獻瀏覽</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: #f7f7f5;
+    color: #2b2b28;
+  }
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: #ffffff;
+    border-bottom: 1px solid #e5e3de;
+    padding: 14px 20px 0 20px;
+  }
+  .title-row {
+    display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+    margin-bottom: 10px;
+  }
+  h1 { font-size: 18px; margin: 0; font-weight: 700; color: #1a1a18; }
+  .updated { font-size: 12px; color: #8a8578; }
+  .subtitle { font-size: 11.5px; color: #9c9788; margin: -6px 0 10px 0; }
+  .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
+  #search {
+    flex: 1; padding: 8px 12px; border: 1px solid #ddd9d0; border-radius: 8px;
+    font-size: 13px; outline: none; background: #faf9f6;
+  }
+  #search:focus { border-color: #b8927a; background: #fff; }
+  .tabs {
+    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 10px;
+    scrollbar-width: thin;
+  }
+  .tab {
+    flex: 0 0 auto; padding: 6px 13px; border-radius: 999px; font-size: 12.5px;
+    background: #f0efe9; color: #5c584d; cursor: pointer; border: 1px solid transparent;
+    white-space: nowrap; user-select: none; transition: all .12s;
+  }
+  .tab:hover { background: #e8e5dc; }
+  .tab.active { background: #3d3a33; color: #fff; }
+  .tab .count { opacity: .7; font-size: 11px; margin-left: 3px; }
+  main { max-width: 880px; margin: 0 auto; padding: 16px 20px 60px 20px; }
+  .empty { text-align: center; color: #999; padding: 60px 0; font-size: 13px; }
+  .card {
+    background: #fff; border: 1px solid #e9e7e0; border-left: 4px solid #c9c4b6;
+    border-radius: 10px; padding: 12px 16px; margin-bottom: 10px;
+  }
+  .card.guideline { border-left-color: #b8860b; }
+  .card.drugsafety { border-left-color: #b23a2e; }
+  .card.research { border-left-color: #3f6fa8; }
+  .card.review { border-left-color: #5a8a6b; }
+  .card a.title-link {
+    font-size: 14.5px; font-weight: 600; color: #1a1a18; text-decoration: none; line-height: 1.45;
+  }
+  .card a.title-link:hover { text-decoration: underline; color: #7a4b2e; }
+  .meta { margin-top: 6px; font-size: 12px; color: #857f70; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .badge {
+    display: inline-block; font-size: 10.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 5px;
+    background: #eee; color: #666; letter-spacing: .2px;
+  }
+  .badge.guideline { background: #fbf0d2; color: #8a6d10; }
+  .badge.drugsafety { background: #f9e2df; color: #9c342a; }
+  .badge.research { background: #e3ebf5; color: #2f5a8a; }
+  .badge.review { background: #e4efe7; color: #3d6b4d; }
+  .journal { font-weight: 600; color: #6b6656; }
+  .summary { margin-top: 7px; font-size: 12.5px; color: #55503f; line-height: 1.55; background: #faf8f2; border-radius: 6px; padding: 6px 9px; }
+  .cat-tags { margin-top: 6px; }
+  .cat-tag {
+    display: inline-block; font-size: 10.5px; background: #f2f0ea; color: #7a7563;
+    padding: 1px 7px; border-radius: 5px; margin-right: 4px;
+  }
+  footer { text-align: center; font-size: 11px; color: #aaa; padding: 20px 0 40px; }
+  ::-webkit-scrollbar { height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #ddd; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="title-row">
+    <h1>📰 醫學文獻瀏覽 — NEJM · JAMA · Lancet · Guideline · 藥物安全</h1>
+    <span class="updated" id="updatedLabel"></span>
+  </div>
+  <div class="subtitle">僅收錄與藥物治療相關的文章（含具體藥品／藥物分類／疫苗／指引中的藥物治療建議）及運動處方相關文章，已排除純影像、基因、流行病學、手術技術等非藥物主題；僅納入近2年內發表之文章</div>
+  <div class="search-row">
+    <input id="search" type="text" placeholder="搜尋標題、期刊、關鍵字...">
+  </div>
+  <div class="tabs" id="tabs"></div>
+</header>
+
+<main>
+  <div id="list"></div>
+  <div class="empty" id="emptyMsg" style="display:none;">沒有符合的結果</div>
+</main>
+
+<footer>資料來源：PubMed / JAMA Network / FDA Drug Safety Communications　每日更新（07:00）　僅顯示與藥物相關文章　僅收錄近2年內文章</footer>
+
+<script>
+const LAST_UPDATED = "2026-07-05 12:30";
+
+// ---- Data ----
+// type: research | guideline | drugsafety | news
+// cat: array of category keys matching TABS below
+// 篩選規則：只保留標題明確提及具體藥物、藥物分類、疫苗，或指引本身以藥物治療為核心（如降血脂/抗凝/糖尿病藥物管理）的文章
+const ARTICLES = [
+  // ===== 全部 / 綜合期刊 =====
+  {title:"WHO Announces First Malaria Drug for Infants and New Rapid Diagnostic Tests", journal:"JAMA", date:"2026-06-09", type:"news", cat:["all","id"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849301", summary:"WHO 公布首款用於嬰兒的瘧疾治療藥物，並同步核准新型快速診斷工具，有助於改善嬰兒瘧疾的早期診斷與治療可近性。"},
+  {title:"Nonstatin Lipid-Lowering Therapies Surge but Statins Remain Dominant", journal:"JAMA", date:"2026-06-09", type:"news", cat:["all","cardio"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849298", summary:"近年非 statin 類降血脂藥物使用大幅成長，但 statin 類藥物仍是臨床處方主流，反映降血脂治療選擇日趨多元。"},
+  {title:"FDA Likely to Expand Access to Unapproved Peptides", journal:"JAMA", date:"2026-06-09", type:"news", cat:["all","pharmacy"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849295", summary:"FDA 可能放寬未核准胜肽類藥物的取得管道，藥師應留意相關法規變動對調劑與病人安全監測的影響。"},
+  {title:"Intravenous Tirofiban After Tenecteplase in Acute Ischemic Stroke", journal:"JAMA", date:"2026-06-09", type:"research", cat:["all","neuro","cardio"], link:"https://jamanetwork.com/journals/jama/fullarticle/2848809", summary:"探討急性缺血性腦中風病人於 tenecteplase 血栓溶解後併用靜脈注射 tirofiban 的療效與安全性，可能為溶栓後抗血小板治療策略提供新證據。"},
+  {title:"[177Lu]Lu-edotreotide versus Everolimus for Gastroenteropancreatic Neuroendocrine Tumours (COMPETE): Phase 3 RCT", journal:"Lancet", date:"2026-07-02", type:"research", cat:["all","onco"], link:"https://doi.org/10.1016/S0140-6736(26)00604-5", summary:"COMPETE 第三期試驗比較放射性核種治療 177Lu-edotreotide 與標靶藥物 everolimus 治療腸胰神經內分泌腫瘤的療效，有助於釐清兩種治療策略的優先順序。"},
+  {title:"Adverse Events After Same-Day COVID-19 and Influenza Vaccination vs Influenza Vaccination Alone: Target Trial Emulation", journal:"Ann Intern Med", date:"2026-06-30", type:"research", cat:["all","id"], link:"https://doi.org/10.7326/ANNALS-26-00217", summary:"以目標試驗模擬法比較同日接種 COVID-19 疫苗與流感疫苗、vs. 單獨接種流感疫苗的不良事件風險，可作為同時接種政策安全性的參考。"},
+  {title:"Leveraging Real-World Evidence for GLP-1 Therapies: NIDDK Workshop Synopsis", journal:"Ann Intern Med", date:"2026-06-30", type:"news", cat:["all","endo","pharmacy"], link:"https://doi.org/10.7326/ANNALS-25-05468", summary:"NIDDK 工作坊彙整真實世界證據於 GLP-1 藥物研究的應用現況與限制，提供未來研究設計與臨床決策的方向。"},
+  {title:"Weekly and Biweekly Bofanglutide vs Semaglutide in Chinese Patients With Type 2 Diabetes: Phase 2b RCT", journal:"Ann Intern Med", date:"2026-06-30", type:"research", cat:["all","endo"], link:"https://doi.org/10.7326/ANNALS-25-04623", summary:"第2b期試驗顯示新型 GLP-1 受體促效劑 bofanglutide（每週或雙週給藥）與 semaglutide 於第2型糖尿病病人中的療效比較，為後續第3期試驗鋪路。"},
+  {title:"Peptides: FDA Appointed Advisory Committee Criticised for Conflicts of Interest", journal:"BMJ", date:"2026-07-03", type:"news", cat:["all","pharmacy"], link:"https://doi.org/10.1136/bmj-2026-100181", summary:"FDA 胜肽類藥物諮詢委員會遭質疑委員存在利益衝突，恐影響相關法規決策的公信力。"},
+  {title:"Covid-19 Vaccine Study Pulled by US CDC Is Finally Published", journal:"BMJ", date:"2026-07-02", type:"news", cat:["all","id"], link:"https://doi.org/10.1136/bmj-2026-100157", summary:"一份先前遭美國 CDC 撤下的 COVID-19 疫苗研究終於正式發表，其結果重新受到關注與檢視。"},
+  {title:"Presurgery Exercise and Nutrition May Reduce Complications, Hospital Stays", journal:"JAMA", date:"2026-06-09", type:"research", cat:["all","sports"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849297", summary:"術前運動與營養介入可能降低手術併發症發生率並縮短住院天數，支持將運動處方納入手術前準備計畫。"},
+  {title:"Rituximab versus Ocrelizumab in Newly Diagnosed Relapsing Multiple Sclerosis", journal:"N Engl J Med", date:"2026-07-02", type:"research", cat:["all","neuro"], link:"https://doi.org/10.1056/NEJMoa2600993", summary:"OVERLORD-MS 試驗比較 rituximab 與 ocrelizumab 治療新診斷復發型多發性硬化症的療效，為兩種抗CD20藥物的選擇提供頭對頭比較證據。"},
+  {title:"Adjuvant Pembrolizumab plus Belzutifan for Renal-Cell Carcinoma", journal:"N Engl J Med", date:"2026-07-02", type:"research", cat:["all","onco"], link:"https://doi.org/10.1056/NEJMoa2518245", summary:"LITESPARK-022 試驗評估 pembrolizumab 併用 belzutifan 作為腎細胞癌術後輔助治療的療效，可能改變高風險腎癌病人的輔助治療選擇。"},
+  {title:"Retraction: Avacopan for the Treatment of ANCA-Associated Vasculitis", journal:"N Engl J Med", date:"2026-06-29", type:"drugsafety", cat:["all","pharmacy"], link:"https://doi.org/10.1056/NEJMe2608684", summary:"《新英格蘭醫學期刊》正式撤回 2021 年發表的 avacopan 治療 ANCA 相關血管炎關鍵試驗論文，藥師應留意此藥證據基礎的重大變動並密切關注後續官方說明。"},
+
+  // ===== 心臟科 =====
+  {title:"Effects of Acoramidis on Kidney Function in Transthyretin Amyloid Cardiomyopathy", journal:"Circ Heart Fail", date:"2026-07-02", type:"research", cat:["cardio","renal"], link:"https://doi.org/10.1161/CIRCHEARTFAILURE.126.014656", summary:"評估 acoramidis 用於治療 transthyretin 類澱粉樣變性心肌病時對腎功能的影響，提供此藥長期使用之腎臟安全性資訊。"},
+  {title:"Role of the Kidney in Glucose Homeostasis: The Basis for Pharmacotherapy and Prevention of Cardiorenal Complications in Diabetes", journal:"Kidney Int", date:"2026-06-16", type:"review", cat:["renal","endo","pharmacy"], link:"https://doi.org/10.1016/j.kint.2026.02.045", summary:"回顧腎臟在葡萄糖恆定中的角色，作為 SGLT2 抑制劑等降血糖藥物治療與預防糖尿病心腎併發症的藥理基礎。"},
+  {title:"A Three-Year Randomized, Double-Blind, Placebo-Controlled Study of Lanreotide in Stage 2/3 Autosomal Dominant Polycystic Kidney Disease", journal:"Kidney Int", date:"2026-06-19", type:"research", cat:["renal","pharmacy"], link:"https://doi.org/10.1016/j.kint.2026.05.018", summary:"三年隨機雙盲安慰劑對照試驗評估 lanreotide 用於第2/3期體染色體顯性多囊腎病的療效，為體抑素類似物在此適應症的角色提供實證。"},
+  {title:"Respiratory Syncytial Virus Vaccination Induces Delayed but Robust Humoral and Cellular Immunity in Patients Receiving Hemodialysis", journal:"Kidney Int", date:"2026-06-16", type:"research", cat:["renal","id","pharmacy"], link:"https://doi.org/10.1016/j.kint.2026.04.038", summary:"血液透析病人接種呼吸道融合病毒（RSV）疫苗後產生延遲但穩健的體液與細胞免疫反應，支持在此高風險族群中接種RSV疫苗的價值。"},
+
+  // ===== 感染科 =====
+  {title:"Antibiotic Treatment Duration for Uncomplicated Monomicrobial Enterococcal Bloodstream Infection: Target Trial Emulation", journal:"Clin Infect Dis", date:"2026-07-03", type:"research", cat:["id"], link:"https://doi.org/10.1093/cid/ciag387", summary:"以目標試驗模擬法探討單純性單一菌種腸球菌菌血症的最適抗生素治療天數，有助於避免不必要的長療程。"},
+  {title:"Safety and Immunogenicity of the Live-Attenuated Quadrivalent Dengue Vaccine V181 Compared With Butantan-DV Among Healthy Adults in Brazil: Phase 2 Trial", journal:"Clin Infect Dis", date:"2026-07-01", type:"research", cat:["id"], link:"https://doi.org/10.1093/cid/ciag349", summary:"第2期試驗比較新型活性減毒四價登革熱疫苗 V181 與 Butantan-DV 於健康成人的安全性與免疫原性，為後續疫苗選擇提供參考。"},
+  {title:"Low Post-Treatment Recurrence After a Shortened All-oral Regimen for Pulmonary Rifampicin- or Multidrug-Resistant Tuberculosis in Individuals without Prior Second-Line Drug Exposure", journal:"Clin Infect Dis", date:"2026-07-01", type:"research", cat:["id","pharmacy"], link:"https://doi.org/10.1093/cid/ciag391", summary:"哈薩克研究顯示縮短療程之全口服抗藥性肺結核治療方案，於先前未暴露二線藥物之病人中復發率低，支持縮短療程的可行性。"},
+  {title:"Efficacy of WRSs2, a Live-Attenuated Shigella Sonnei Vaccine, Against Shigellosis in a Controlled Human Infection Model: Phase 2 Trial", journal:"Lancet Infect Dis", date:"2026-06-30", type:"research", cat:["id"], link:"https://doi.org/10.1016/S1473-3099(26)00224-0", summary:"第2期人體挑戰試驗顯示活性減毒疫苗 WRSs2 對志賀氏菌感染具保護效力，為志賀氏菌疫苗開發提供重要證據。"},
+  {title:"Efficacy, Safety, and Immunogenicity of an Escherichia Coli-Produced Nine-Valent Human Papillomavirus Vaccine: Phase 3 Trial", journal:"Lancet Infect Dis", date:"2026-06-30", type:"research", cat:["id"], link:"https://doi.org/10.1016/S1473-3099(26)00221-5", summary:"第3期試驗顯示大腸桿菌生產之九價人類乳突病毒（HPV）疫苗具良好療效、安全性與免疫原性，可作為子宮頸癌預防疫苗的新選項。"},
+  {title:"Nine-Valent Human Papillomavirus Vaccine: Implications for Cervical Elimination", journal:"Lancet Infect Dis", date:"2026-06-30", type:"news", cat:["id"], link:"https://doi.org/10.1016/S1473-3099(26)00256-2", summary:"評論指出九價 HPV 疫苗的問世對加速消除子宮頸癌具重要意義，惟仍須克服接種可近性等挑戰。"},
+  {title:"Community-Engaged Implementation Strategies to Increase Doxycycline Post-Exposure Prophylaxis Uptake Among Men Who Have Sex With Men in China (DoxyForward): Randomised Controlled Trial", journal:"Lancet Infect Dis", date:"2026-06-30", type:"research", cat:["id","pharmacy"], link:"https://doi.org/10.1016/S1473-3099(26)00231-8", summary:"社區參與式介入策略提升中國男男間性行為者使用 doxycycline 暴露後預防（PEP）的採用率，為藥物型性病預防策略的落地提供實證。"},
+
+  // ===== 內分泌科 =====
+  {title:"State Insulin Out-of-Pocket Cap Policies and Estimated Eligible Populations in the US, 2019–2026", journal:"Diabetes Care", date:"2026-06-30", type:"news", cat:["endo","pharmacy"], link:"https://doi.org/10.2337/dc26-0300", summary:"分析美國各州胰島素自付額上限政策的實施現況與受惠族群規模，凸顯藥物可負擔性政策對糖尿病病人用藥遵從性的影響。"},
+
+  // ===== 血液腫瘤科 =====
+  {title:"Differential Impact of PPIs and Antibiotics on Immunotherapy Efficacy After Chemoradiotherapy in NSCLC: PACIFIC Post-Hoc Analysis", journal:"Lancet Oncol", date:"2026-07-03", type:"research", cat:["onco","pharmacy"], link:"https://doi.org/10.1016/S1470-2045(26)00191-9", summary:"PACIFIC 試驗事後分析顯示同時使用氫離子幫浦抑制劑（PPI）與抗生素可能降低非小細胞肺癌病人接受免疫治療的療效，提醒臨床合併用藥時機的重要性。"},
+  {title:"Risk Prognostication After Hypomethylating Agents Combined With Venetoclax in AML: The PRISM Risk Model", journal:"J Clin Oncol", date:"2026-07-02", type:"research", cat:["onco"], link:"https://doi.org/10.1200/JCO-26-00347", summary:"提出 PRISM 風險預測模型，用於評估接受去甲基化藥物合併 venetoclax 治療的急性骨髓性白血病病人預後，有助於治療後風險分層。"},
+  {title:"Metabolic Modulation in Cancer Care: The Potential Role of Glucagon-Like Peptide-1 Receptor Agonists", journal:"J Clin Oncol", date:"2026-06-29", type:"review", cat:["onco","endo","pharmacy"], link:"https://doi.org/10.1200/JCO-26-00062", summary:"回顧 GLP-1 受體促效劑於腫瘤照護中代謝調節的潛在角色，探討其對癌症病人體重管理與整體預後的可能助益。"},
+  {title:"TRANSFORM-1 Phase 3 Study: Efficacy and Safety of Navitoclax plus Ruxolitinib in Patients With Untreated Myelofibrosis", journal:"Blood", date:"2026-06-30", type:"research", cat:["onco"], link:"https://doi.org/10.1182/blood.2025032360", summary:"TRANSFORM-1 第3期試驗評估 navitoclax 併用 ruxolitinib 治療未治療骨髓纖維化病人的療效與安全性，可能為此疾病帶來新的合併治療選項。"},
+  {title:"A Bone to Pick With Ferric Carboxymaltose", journal:"Blood", date:"2026-07-02", type:"news", cat:["pharmacy"], link:"https://doi.org/10.1182/blood.2026033929", summary:"評論文章探討靜脈鐵劑 ferric carboxymaltose 使用上的疑慮與相關副作用（低磷血症），提醒臨床使用時應留意相關監測。"},
+
+  // ===== 神經科 =====
+  {title:"Duchenne Muscular Dystrophy and Delandistrogene Moxeparvovec Gene Therapy in Children: Systematic Review and Meta-Analysis", journal:"Neurol Genet", date:"2026-07-01", type:"review", cat:["neuro","pharmacy"], link:"https://doi.org/10.1212/NXG.0000000000200408", summary:"系統性回顧與統合分析評估基因療法藥物 delandistrogene moxeparvovec 用於兒童 Duchenne 肌肉失養症的療效與安全性證據。"},
+
+  // ===== 胸腔科 =====
+  {title:"Three versus Six Weeks of Corticosteroids for Mild Immune-Related Pneumonitis: Randomized Trial", journal:"Am J Respir Crit Care Med", date:"2026-07-03", type:"research", cat:["pulm","onco","pharmacy"], link:"https://doi.org/10.1093/ajrccm/aamag349", summary:"隨機對照試驗比較輕度免疫相關性肺炎使用 3 週與 6 週類固醇療程的效果，結果可能支持縮短療程以減少類固醇相關副作用。"},
+  {title:"Septic Shock and GLP-1 Analogue Association in Real World - A Propensity Score Matched Analysis", journal:"Chest", date:"2026-06-19", type:"research", cat:["pulm","icu","endo","pharmacy"], link:"https://doi.org/10.1016/j.chest.2026.06.016", summary:"真實世界傾向分數配對分析探討使用 GLP-1 類似物與敗血性休克發生風險的關聯性，提供重症病人用藥安全性的參考。"},
+  {title:"How I Do It: De-escalation of Prostacyclin-Based Therapy in Patients Treated With Sotatercept", journal:"Chest", date:"2026-06-24", type:"review", cat:["pulm","pharmacy"], link:"https://doi.org/10.1016/j.chest.2026.06.021", summary:"分享對於使用 sotatercept 治療之肺動脈高壓病人，如何逐步降階前列環素類藥物治療的實務作法與注意事項。"},
+
+  // ===== 運動醫學 (運動處方例外，不要求含藥物) =====
+  {title:"Do Blood Flow Restriction Exercises Offer Additional Benefits When Compared to Conventional Exercises in Musculoskeletal Rehabilitation? A Systematic Review and Meta-Analysis", journal:"Br J Sports Med", date:"2026-07-03", type:"review", cat:["sports"], link:"https://doi.org/10.1136/bjsports-2025-111452", summary:"統合分析比較血流限制訓練與傳統運動處方在肌肉骨骼復健的額外效益，可作為擬定運動處方時的參考。"},
+  {title:"Enhancing Mountain Safety Through Personalised Exercise Prescription: The MOVE Project (PhD Academy Award)", journal:"Br J Sports Med", date:"2026-07-02", type:"news", cat:["sports"], link:"https://doi.org/10.1136/bjsports-2026-111995", summary:"MOVE 計畫透過個人化運動處方提升登山活動安全性，展現運動處方應用於高風險活動傷害預防的潛力。"},
+  {title:"Optimising Exercise Prescription for Cancer-Related Fatigue, Lean Mass, Physical Function and Muscle Strength in Women With Breast Cancer: Dose-Response Network Meta-Analysis", journal:"Br J Sports Med", date:"2026-06-23", type:"review", cat:["sports","onco"], link:"https://doi.org/10.1136/bjsports-2025-111276", summary:"劑量反應網絡統合分析比較不同運動處方對乳癌病人癌因性疲憊、肌肉量、體能與肌力的成效，提供臨床擬定運動處方時的實證依據。"},
+  {title:"GLP-1 Receptor Agonists and Weight-Loss Strategies for Individuals With Obesity and Hip or Knee Osteoarthritis: A Scoping Review", journal:"Br J Sports Med", date:"2026-06-25", type:"review", cat:["sports","endo","pharmacy"], link:"https://doi.org/10.1136/bjsports-2025-111225", summary:"範疇性回顧探討 GLP-1 受體促效劑與其他減重策略用於合併肥胖之髖或膝關節炎病人的角色與證據現況。"},
+
+  // ===== 老年科 =====
+  {title:"Off-Label Initiation of Gabapentin and Valproic Acid Among Long-Stay Nursing Home Residents With and Without Dementia", journal:"J Am Geriatr Soc", date:"2026-07-03", type:"research", cat:["geri","pharmacy"], link:"https://doi.org/10.1111/jgs.70574", summary:"分析長照機構住民中 gabapentin 與 valproic acid 適應症外（off-label）起始使用的情形，提醒藥師留意處方合理性與去處方化機會。"},
+  {title:"The DOAC-FRAIL Study: Prevalence of Deviant Direct Oral Anticoagulant Levels in Nursing Home Residents", journal:"J Am Geriatr Soc", date:"2026-07-02", type:"research", cat:["geri","pharmacy","cardio"], link:"https://doi.org/10.1111/jgs.70559", summary:"DOAC-FRAIL 研究發現長照機構住民中直接口服抗凝血劑血中濃度偏離預期範圍的比例不低，提示高齡衰弱族群劑量調整與監測的必要性。"},
+  {title:"Anticholinergic Medication Use in VA Long-Term Care Residents: Clinical Patterns and Opportunities for Deprescribing", journal:"J Am Geriatr Soc", date:"2026-06-30", type:"research", cat:["geri","pharmacy"], link:"https://doi.org/10.1111/jgs.70570", summary:"分析退伍軍人長照機構中抗膽鹼藥物使用型態，找出可行的去處方化切入點，以降低跌倒、認知功能下降等相關風險。"},
+  {title:"Interventions to Optimize Medication Management in Older Adults: An Umbrella Review of Systematic Reviews", journal:"J Am Geriatr Soc", date:"2026-06-24", type:"review", cat:["geri","pharmacy"], link:"https://doi.org/10.1111/jgs.70561", summary:"統合性回顧彙整多篇系統性回顧，比較各類藥物治療管理介入措施（如藥師介入、用藥審查）對高齡病人臨床結果的成效。"},
+
+  // ===== Guideline (跨專科整理，以藥物治療為核心者) =====
+  {title:"2026 ACC/AHA/AACVPR/ABC/ACPM/ADA/AGS/APhA/ASPC/NLA/PCNA Guideline on the Management of Dyslipidemia", journal:"Circulation", date:"2026-04-28", type:"guideline", cat:["guideline","cardio"], link:"https://doi.org/10.1161/CIR.0000000000001423", society:"ACC/AHA", summary:"最新血脂異常管理指引整合多學會共識，更新降血脂藥物治療目標與用藥選擇建議。"},
+  {title:"2026 AHA/ACC/ACCP/ACEP/CHEST/SCAI/SHM/SIR/SVM/SVN Guideline for Evaluation and Management of Acute Pulmonary Embolism in Adults", journal:"Circulation", date:"2026-03-24", type:"guideline", cat:["guideline","cardio","pulm"], link:"https://doi.org/10.1161/CIR.0000000000001415", society:"ACC/AHA", summary:"最新急性肺栓塞評估與治療指引更新抗凝血藥物選擇、劑量與治療期程建議。"},
+  {title:"Standards of Care in Diabetes-2026: Cardiovascular Disease and Risk Management", journal:"Diabetes Care", date:"2026-01-01", type:"guideline", cat:["guideline","endo","cardio"], link:"https://doi.org/10.2337/dc26-S010", society:"ADA", summary:"ADA 2026 糖尿病照護標準更新心血管疾病風險管理章節，聚焦降血糖藥物（如 GLP-1、SGLT2i）對心血管保護效益的用藥建議。"},
+  {title:"2025 IDSA Clinical Practice Guideline Update on COVID-19 Treatment: Pemivibart, Vilobelimab, Abatacept/Infliximab", journal:"Clin Infect Dis", date:"2026-01-16", type:"guideline", cat:["guideline","id"], link:"https://doi.org/10.1093/cid/ciaf424", society:"IDSA", summary:"IDSA 更新 COVID-19 治療指引，納入 pemivibart、vilobelimab 及 abatacept/infliximab 等藥物的使用建議。"},
+  {title:"2025 IDSA Clinical Practice Guideline Update on Histoplasmosis Treatment", journal:"Clin Infect Dis", date:"2026-01-16", type:"guideline", cat:["guideline","id"], link:"https://doi.org/10.1093/cid/ciaf256", society:"IDSA", summary:"IDSA 更新組織胞漿菌病治療指引，提供抗黴菌藥物選擇與療程建議之最新實證。"},
+  {title:"KDIGO 2026 Clinical Practice Guideline for the Management of Anemia in Chronic Kidney Disease", journal:"Kidney Int", date:"2026-01-01", type:"guideline", cat:["guideline","renal"], link:"https://doi.org/10.1016/j.kint.2025.06.006", society:"KDIGO", summary:"KDIGO 更新慢性腎臟病貧血管理指引，涵蓋紅血球生成刺激劑與鐵劑等藥物治療策略建議。"},
+  {title:"KDIGO Controversies Conference: Targeting B Cells in Immune-Mediated Kidney Diseases", journal:"Kidney Int", date:"2026-03-27", type:"guideline", cat:["guideline","renal"], link:"https://doi.org/10.1016/j.kint.2026.02.029", society:"KDIGO", summary:"KDIGO 爭議會議報告彙整以 B 細胞為標靶之藥物（如 rituximab 等）治療免疫相關腎臟疾病的現況與未來方向。"},
+
+  // ===== 藥物安全 / 藥局 (FDA Drug Safety Communications) =====
+  {title:"FDA Identifies Cases of Serious Liver Injury in Patients Taking Tavneos (avacopan) for ANCA-Associated Vasculitis", journal:"FDA Drug Safety Communication", date:"2026-03-31", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-identifies-cases-serious-liver-injury-patients-taking-tavneos-avacopan-severe-active-anti", summary:"FDA 提出 avacopan（Tavneos）可能引起嚴重肝損傷的警訊，使用此藥治療 ANCA 相關血管炎病人應加強肝功能監測。"},
+  {title:"FDA Requires Warning About Vitamin B6 Deficiency and Associated Seizures for Carbidopa/Levodopa Products", journal:"FDA Drug Safety Communication", date:"2026-03-20", type:"drugsafety", cat:["pharmacy","neuro"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-warning-about-vitamin-b6-deficiency-and-associated-seizures-drug-products-containing", summary:"FDA 要求 carbidopa/levodopa 藥品加註維生素 B6 缺乏及相關癲癇風險警語，提醒長期使用病人監測 B6 狀態。"},
+  {title:"FDA Requests Removal of Suicidal Behavior and Ideation Warning From GLP-1 Receptor Agonist Medications", journal:"FDA Drug Safety Communication", date:"2026-01-13", type:"drugsafety", cat:["pharmacy","endo"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requests-removal-suicidal-behavior-and-ideation-warning-glucagon-peptide-1-receptor-agonist-glp", summary:"FDA 要求移除 GLP-1 受體促效劑類藥品仿單中自殺行為與意念相關警語，反映累積安全性證據對原有警語的重新評估。"},
+  {title:"FDA to Recommend Additional, Earlier MRI Monitoring for Patients With Alzheimer's Disease Taking Leqembi (lecanemab)", journal:"FDA Drug Safety Communication", date:"2025-08-28", type:"drugsafety", cat:["pharmacy","neuro","geri"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-recommend-additional-earlier-mri-monitoring-patients-alzheimers-disease-taking-leqembi-lecanemab", summary:"FDA 建議 lecanemab（Leqembi）治療阿茲海默症病人應提早並增加 MRI 監測頻率，以及早偵測類澱粉相關影像異常（ARIA）風險。"},
+  {title:"FDA Removes REMS Program for the Antipsychotic Drug Clozapine", journal:"FDA Drug Safety Communication", date:"2025-08-27", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-removes-risk-evaluation-and-mitigation-strategy-rems-program-antipsychotic-drug-clozapine", summary:"FDA 取消抗精神病藥物 clozapine 的 REMS 風險評估與管控計畫，簡化其處方與調劑流程之行政要求。"},
+  {title:"FDA Requires Opioid Pain Medicine Manufacturers to Update Prescribing Information on Long-Term Use", journal:"FDA Drug Safety Communication", date:"2025-07-31", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-opioid-pain-medicine-manufacturers-update-prescribing-information-regarding-long-term", summary:"FDA 要求鴉片類止痛藥製造商更新長期使用相關的仿單資訊，強化長期使用風險的告知。"},
+  {title:"FDA Requires Expanded Labeling About Weight Loss Risk in Patients Under 6 Taking Extended-Release Stimulants for ADHD", journal:"FDA Drug Safety Communication", date:"2025-06-30", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requires-expanded-labeling-about-weight-loss-risk-patients-younger-6-years-taking-extended", summary:"FDA 要求六歲以下兒童使用長效型 ADHD 刺激劑藥品應擴大標示體重減輕風險相關資訊。"},
+  {title:"FDA Adds Warning About Serious Risk of Heat-Related Complications With Antinausea Patch Transderm Scōp (scopolamine)", journal:"FDA Drug Safety Communication", date:"2025-06-18", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-adds-warning-about-serious-risk-heat-related-complications-antinausea-patch-transderm-scop", summary:"FDA 針對 scopolamine 抗暈貼片新增高溫相關嚴重併發症警語，提醒病人於炎熱環境使用時應注意的風險。"},
+  {title:"FDA Requires Warning About Rare but Severe Itching After Stopping Long-Term Use of Oral Allergy Medicines Cetirizine or Levocetirizine (Zyrtec, Xyzal)", journal:"FDA Drug Safety Communication", date:"2025-05-16", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requires-warning-about-rare-severe-itching-after-stopping-long-term-use-oral-allergy-medicines", summary:"FDA 要求 cetirizine 或 levocetirizine（Zyrtec、Xyzal 等）長期使用後停藥可能出現罕見但嚴重搔癢反應的警語，提醒藥師衛教病人停藥可能出現的戒斷症狀。"},
+  {title:"FDA Adds Boxed Warning About a Rare but Serious Allergic Reaction Called Anaphylaxis With the Multiple Sclerosis Medicine Glatiramer Acetate (Copaxone, Glatopa)", journal:"FDA Drug Safety Communication", date:"2025-01-22", type:"drugsafety", cat:["pharmacy","neuro"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-adds-boxed-warning-about-rare-serious-allergic-reaction-called-anaphylaxis-multiple-sclerosis", summary:"FDA 為多發性硬化症藥物 glatiramer acetate（Copaxone、Glatopa）加註嚴重過敏反應（anaphylaxis）的黑框警語，提醒用藥前後應留意過敏徵象。"},
+];
+
+const TABS = [
+  {key:"all", label:"全部"},
+  {key:"guideline", label:"Guideline"},
+  {key:"pharmacy", label:"藥物安全"},
+  {key:"cardio", label:"心臟科"},
+  {key:"id", label:"感染科"},
+  {key:"endo", label:"內分泌科"},
+  {key:"onco", label:"血液腫瘤科"},
+  {key:"renal", label:"腎臟科"},
+  {key:"neuro", label:"神經科"},
+  {key:"pulm", label:"胸腔科"},
+  {key:"icu", label:"重症加護"},
+  {key:"geri", label:"老年科"},
+  {key:"sports", label:"運動醫學"},
+];
+
+const CAT_LABEL = Object.fromEntries(TABS.map(t => [t.key, t.label]));
+const TYPE_LABEL = {research:"研究", review:"文獻回顧", guideline:"GUIDELINE", drugsafety:"藥物安全", news:"新聞"};
+
+// 僅納入近2年內文章（從瀏覽當下往回推2年，動態計算，不受 LAST_UPDATED 影響）
+const CUTOFF_DATE = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 2); return d; })();
+const VISIBLE_ARTICLES = ARTICLES.filter(a => new Date(a.date) >= CUTOFF_DATE);
+
+let activeTab = "all";
+let searchTerm = "";
+
+function countForTab(key) {
+  if (key === "all") return VISIBLE_ARTICLES.length;
+  return VISIBLE_ARTICLES.filter(a => a.cat.includes(key)).length;
+}
+
+function renderTabs() {
+  const el = document.getElementById("tabs");
+  el.innerHTML = "";
+  TABS.forEach(t => {
+    const d = document.createElement("div");
+    d.className = "tab" + (t.key === activeTab ? " active" : "");
+    d.innerHTML = t.label + ' <span class="count">' + countForTab(t.key) + '</span>';
+    d.onclick = () => { activeTab = t.key; renderTabs(); renderList(); };
+    el.appendChild(d);
+  });
+}
+
+function renderList() {
+  const listEl = document.getElementById("list");
+  const emptyEl = document.getElementById("emptyMsg");
+  let items = VISIBLE_ARTICLES.filter(a => activeTab === "all" || a.cat.includes(activeTab));
+  if (searchTerm.trim()) {
+    const q = searchTerm.trim().toLowerCase();
+    items = items.filter(a =>
+      a.title.toLowerCase().includes(q) ||
+      a.journal.toLowerCase().includes(q) ||
+      (a.society && a.society.toLowerCase().includes(q)) ||
+        (a.summary && a.summary.toLowerCase().includes(q))
+    );
+  }
+  items = items.slice().sort((a,b) => b.date.localeCompare(a.date));
+
+  listEl.innerHTML = "";
+  emptyEl.style.display = items.length ? "none" : "block";
+
+  items.forEach(a => {
+    const card = document.createElement("div");
+    card.className = "card " + a.type;
+    const otherCats = a.cat.filter(c => c !== "all" && c !== activeTab);
+    card.innerHTML = `
+      <a class="title-link" href="${a.link}" target="_top" rel="noopener noreferrer">${a.title}</a>
+      <div class="meta">
+        <span class="journal">${a.journal}</span>
+        <span>·</span>
+        <span>${a.date}</span>
+        <span class="badge ${a.type}">${TYPE_LABEL[a.type] || a.type}</span>
+        ${a.society ? '<span class="badge guideline">' + a.society + '</span>' : ''}
+      </div>
+      ${a.summary ? '<div class="summary">' + a.summary + '</div>' : ''}
+      ${otherCats.length ? '<div class="cat-tags">' + otherCats.map(c => '<span class="cat-tag">' + (CAT_LABEL[c]||c) + '</span>').join('') + '</div>' : ''}
+    `;
+    listEl.appendChild(card);
+  });
+}
+
+document.getElementById("search").addEventListener("input", (e) => {
+  searchTerm = e.target.value;
+  renderList();
+});
+document.getElementById("updatedLabel").textContent = "上次更新：" + LAST_UPDATED;
+
+renderTabs();
+renderList();
+</script>
+
+</body>
+</html>
