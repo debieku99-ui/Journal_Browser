@@ -1,287 +1,1823 @@
 <!DOCTYPE html>
-<!-- redeploy trigger -->
-
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>醫學文獻瀏覽</title>
+<title>文獻更新儀表板</title>
+<!--
+CLAUDE METHODOLOGY NOTE (read this before regenerating this dashboard):
+- ★★2026-08-17修正的重要bug：所有連到使用者Notion筆記/資料庫頁面的連結，正確格式必須是
+  「https://app.notion.com/p/{32碼頁面ID}」（注意中間一定要有「/p/」），不是「https://app.notion.com/{ID}」。
+  這個bug的來源是notion-query-data-sources用SQL查出來的url欄位本身就是省略「/p/」的格式，如果直接拿來當
+  超連結會整頁404；用notion-fetch單獨查一個頁面時回傳的url欄位才是正確、可直接點擊的格式。所以之後只要是
+  要放進儀表板的Notion頁面連結，寫入前一律檢查/補上「/p/」這段，不要直接信任SQL查詢結果裡的url欄位。
+  這次順便修正了：14個「相關筆記」連結、footer裡誤植成錯誤ID的筆記總覽連結、知識庫總覽分頁全部連結。
+- 掃描來源限定為：UpToDate What's New（依官方專科分類，需使用者已登入的Chrome瀏覽器經 mcp__claude-in-chrome__* 讀取）
+  ＋ NEJM (nejm.org) ＋ The Lancet (thelancet.com) ＋ JAMA (jamanetwork.com) ＋ BMJ (bmj.com) 的最新/線上優先文章列表。
+  不要再用廣泛的PubMed WebSearch關鍵字盲搜（噪音太多，使用者已明確要求限縮來源）。原始研究若非發表在這5個來源
+  （例如FDA safety communication、其他期刊），仍可收錄，但必須是UpToDate What's New實際引用的項目。
+- 版面分三個分頁（.tab-btn / .tab-panel，純前端JS切換，不用hash routing；第3個分頁「📚知識庫總覽」是
+  2026-08-16後新增的，見下方第7點）：
+  ★★2026-08-17使用者要求：分頁順序＋預設顯示的分頁改成「🆕 What's New」放最左邊、也是預設載入時顯示
+  （active）的分頁；「📝 筆記更新」移到第二個、不再是預設分頁；「📚知識庫總覽」維持在最後。對應改動：
+  .tab-btn的DOM順序（whatsnew→notes→library）＋哪個按鈕有.active class＋哪個.tab-panel有.active class，
+  三處都要一起改，之後重新產生此檔案要維持這個順序，除非使用者再次要求調整。
+  1. 「📝 筆記更新」— 只放已用notion-fetch核對過、確定與使用者現有Notion筆記直接相關的項目（建議更新／背景參考）。
+  2. 「🆕 What's New」— 涵蓋UpToDate官方全部27個專科分類（使用者於2026-08-15提供完整清單，見底下列表）＋
+     ⭐Practice Changing Updates頁（https://www.uptodate.com/contents/practice-changing-updates，僅收錄藥物
+     治療相關項目）。排序：👵老年醫學／🏃運動醫學優先放最前面，然後是⭐Practice Changing Updates，其餘專科
+     依使用者提供清單的原始順序接續在後。
+     ★2026-08-16使用者明確要求移除「💊藥物治療動態(Drug Therapy)」這個獨立分類區塊——雖然Drug Therapy
+     本身也是UpToDate官方27個What's New分類之一，但使用者認為既然下面已經有這麼多依器官系統/臨床科別分的
+     區塊，另外集中一個藥物治療區塊只會造成同一篇研究要嘛重複列兩次、要嘛用「見上方💊藥物治療動態」這種
+     跨區塊指標，反而增加閱讀負擔。改成：掃描到Drug Therapy頁面的項目，直接依內容判斷該歸到哪個既有的
+     臨床專科區塊（例如抗生素/病毒藥物→感染科或該疾病對應科別，降血脂/降血壓藥物→心臟科，降血糖/減重
+     藥物→內分泌與糖尿病科，如果同時橫跨多個臨床相關科別，可以在每個相關科別都放一份完整內容，不要再用
+     「見上方」互相指來指去；真的完全找不到合適臨床科別歸屬的純藥理/藥物安全類項目，才考慮另外處理
+     （目前實務上還沒遇到這種案例，2026-08-16那次重新分類15篇Drug Therapy項目全部都找得到合適的臨床科別）。
+     每個專科是一個可折疊區塊（.specialty / .specialty-head 點擊切換 .expanded class），標題列顯示文章篇數
+     徽章，預設收合，點開才看到每篇的標題連結＋結論。
+     ★★2026-08-17使用者再次修正：What's New分頁「見上方＿＿動態」這種跨區塊指標邏輯整個廢除，不只是
+     Drug Therapy那次的規則，全部見上方都要拿掉。原因：使用者新增了「自行拖曳調整專科優先順序」功能
+     （見下方第12點），如果同一篇研究只在某一個專科區塊有完整內容、其他區塊只留一句「見上方」，那當她把
+     沒有完整內容的那個專科拖到前面、或直接摺疊/隱藏了原本放完整內容的那個區塊時，會找不到這篇的連結和
+     結論。所以現在同一篇研究若被UpToDate收錄進多個專科頁面，每個相關專科底下都要放一份完全一樣的內容
+     （標題、連結、來源、結論文字逐字相同），不能再省略成指標。2026-08-17已經把當時所有殘留的「見上方」
+     案例（27處）都改成了完整重複內容，之後新增/重新掃描項目時，只要同一篇文章跨多個專科，直接複製貼上
+     完整版本到每個相關專科，不要再用任何形式的跨區塊指標語句。
+     若某專科頁面項目數量非常多（例如腫瘤科/小兒科/基層醫療原始可能有40-60項），依「與藥局/一般臨床照護
+     關聯度」篩選約8-15項最重要的，並在該區塊內用一行文字註明篩選比例，不要為了省事直接跳過整個專科。
+- 每一則項目的標題必須連結到「真實存在、可查證」的URL（優先：出版商官方全文頁；FDA safety communication／
+  approval page；官方學會guideline頁）。絕對不要用網站首頁或空的PubMed root URL當作佔位連結——找不到真實連結
+  時，寧可不放超連結、只留文字＋註明「來源連結待確認」，也不要放假的/佔位的網址。這是這個檔案最重要的規則，
+  之前已經因為放了三個佔位連結被使用者抓到並要求修正過。
+- 「建議更新」（筆記更新分頁）只能在已經用notion-fetch核對過對應筆記全文、確認該文獻尚未被引用之後才能標示；
+  否則一律標「背景參考」。
+- 「複製更新指令」按鈕（.btn-copy）用 navigator.clipboard.writeText，不是localStorage；文字要清楚說明「複製後
+  貼到對話視窗傳送」才會真的觸發Claude更新筆記，靜態頁面本身沒有後端、點擊不會自動做任何事。
+- 最後掃描日期寫在header .sub，格式「YYYY-MM-DD」，每日提醒排程(daily-checklist)會讀取這個日期計算天數。
+- What's New分頁除了👵老年醫學一科維持完整收錄，其餘所有專科（含⭐Practice Changing Updates）都只能放
+  「藥物治療相關」的項目——新藥核准、藥物安全警訊、劑量/療程調整、停藥時機、藥物選擇比較、疫苗。手術/診斷流程/
+  醫材/生活型態/單純epidemiology類項目一律不收錄。這是使用者2026-08-15明確要求的，之後重新產生此檔案務必遵守。
+  （2026-08-16已移除💊藥物治療動態獨立區塊，原本該科收錄的項目本來就都是藥物相關，改成直接分進對應臨床
+  專科即可，不影響這條篩選規則本身。）
+- Notion追蹤系統（2026-08-15新增，2026-08-16依使用者要求大幅簡化「略過」機制，同日稍晚使用者又要求完全停用
+  「文獻更新佇列」資料庫，之後產生此檔案必須沿用最新版本）：
+  1. ★★2026-08-16第二次修訂：「文獻更新佇列」資料庫（collection://146ab0f8-44e0-49d1-b4b3-f7adb25b59cf）
+     已停用，不再寫入、不再查詢。使用者指出同一份文獻資訊如果同時寫進筆記本身的「納入文獻」表格＋
+     「更新歷程」、又額外複製一筆到這個獨立資料庫，是多餘的重複記錄。之後不管是筆記更新分頁的建議更新、
+     還是What's New分頁的批次加入，都只更新筆記本身的內容與「筆記總覽」的「最後更新日期／最新更新結論」
+     兩個欄位（見第2點），不再對這個資料庫做任何寫入。資料庫本身還留著（沒有工具權限可以刪除Notion頁面），
+     但視為停用狀態，除非使用者之後明確改變主意，否則不要自己加回寫入邏輯。
+  2. 「筆記總覽」資料庫（collection://fe019b6f-b04d-4980-a47e-b6cd0fa70faf）新增了「最後更新日期」(date)、
+     「最新更新結論」(text)兩個欄位，「來源類型」新增了「WhatsNew」選項。這個資料庫本身現在就是使用者要的
+     「目錄」——每次更新一篇筆記（筆記更新分頁的建議更新），除了在筆記內文補進文獻，也要同步更新該筆記
+     頁面的這兩個屬性，讓她可以直接在資料庫視圖看到所有筆記的更新狀態。★2026-08-17：What's New分頁原本
+     的「勾選加入筆記」批次功能（checkbox＋批次複製指令按鈕）已依使用者要求整個移除，這個分頁現在純粹是
+     瀏覽/隱藏用途，不再有任何寫入筆記的路徑，見下方第5點。
+  3. 「筆記更新」分頁每張建議更新/背景參考卡片的「📋複製更新指令」按鈕：複製一段請Claude把文獻補進對應
+     筆記的指令，使用者貼到對話視窗後，直接補進筆記內文＋更新「最後更新日期／最新更新結論」（這是唯一
+     真正需要貼到對話視窗才會生效的按鈕，因為新增筆記內容本來就需要Claude實際動作，靜態頁面做不到）。
+  4. 【2026-08-16修訂，2026-08-17再修訂：僅限筆記更新分頁】「🚫略過」按鈕（筆記更新分頁的.btn-skip）
+     維持純前端動作，使用者明確要求「不需要記得我略過了什麼，也不需要複製給你」：點下去只是把該項目
+     （.card）用淡出動畫從目前這次瀏覽的畫面上移除、並把所屬區塊的計數文字減1，不複製任何文字到剪貼簿、
+     不用貼到對話視窗、不寫入Notion的任何資料庫，Claude也完全不需要知道或記住使用者略過了哪些卡片。
+     代價很明確：略過只在「這次瀏覽（這個頁面實例）」有效，使用者重新整理頁面、或下次要求重新產生儀表板
+     時，同一張卡片可能會再次出現——這是使用者知情且主動要求的取捨，不要自己加回任何形式的持久化略過
+     機制除非她之後明確改變主意。★What's New分頁的🚫按鈕（.wn-hide-item）2026-08-17已改成不同設計，
+     不再是「移除＋不記得」，改成「移到最下方已隱藏＋跨掃描記得」，完整規則見下方第11點，不要沿用這條
+     的邏輯去套用在What's New分頁。
+  5. ★★2026-08-17使用者要求移除：「What's New」分頁的checkbox＋分頁頂端批次按鈕（勾選多篇後複製指令
+     加入筆記）這整個功能已經刪除，包括HTML（每則<li>的checkbox、原本的.batch-bar）、CSS（.wn-check、
+     .btn-batch）、JS（updateWnCount／wn-batch-btn的click handler）都已拿掉。原因：使用者認為這個分頁
+     單純是瀏覽/追蹤UpToDate＋期刊動態用的，不需要跟筆記系統互動。之後不要自己加回這個功能，除非使用者
+     明確要求。同一時間先把原本的.batch-bar改成單純顯示說明文字的.wn-intro區塊，但2026-08-17當天稍晚
+     使用者又要求把這段說明文字整段搬到頁面最下方的footer「方法說明」裡（取代原本footer方法說明的舊
+     內容），並把.wn-intro這個分頁頂端的區塊整個刪除——所以目前這個分頁最上方沒有任何說明區塊，直接
+     從第一個專科（👵老年醫學）開始；相關文字現在只出現在footer，不要自己又加回分頁頂端的說明區塊。
+  6. 每次重新產生此儀表板，不需要（也無法）查詢「文獻更新佇列」來過濾任何內容，因為已經沒有任何機制在
+     持久化記錄「這篇之前出現過/被略過過」。所有掃到、符合篩選規則（專科藥物相關性、見上面條目）的文章
+     都要完整顯示，不能因為猜測「使用者可能之前看過」就自行省略或摺疊。
+  7. 「📚知識庫總覽」分頁（2026-08-16新增，2026-08-17改版，第3個分頁 data-tab="library"）：不對照掃描結果，
+     單純把「筆記總覽」資料庫現況整理成可折疊的清單（沿用.specialty/.specialty-body/.count-badge結構），
+     每篇筆記渲染成一張「trial card」（.kb-card：標題超連結+證據強度徽章.kb-evidence-badge，下面
+     .kb-rows列出「族群」「重點結果」「臨床意義」三個結構化欄位，若該筆記有最後更新日期/最新更新結論則
+     加一行.kb-update-note顯示「🔄 最後更新 YYYY-MM-DD：<結論摘要>」）。這個分頁必須在每次重新產生儀表板
+     時，用notion-query-data-sources對「筆記總覽」(collection://fe019b6f-b04d-4980-a47e-b6cd0fa70faf)下SQL
+     重新查一次最新資料、並對每篇筆記notion-fetch讀取全文，不能用舊的快照或沿用上一版卡片文字。
+     ★2026-08-17使用者明確要求（取代原本依「科別」分組的邏輯）：分類邏輯改成依「藥物/主題」分組，而非
+     科別——例如同一個藥物類別（SGLT2抑制劑）或同一個臨床主題（PE／VTE抗凝與抗栓治療）底下的筆記歸在
+     同一區塊，即使這些筆記原本標記的科別不同。分組依筆記篇數由多到少排序；單一藥物/主題只有一篇筆記
+     也獨立成一個區塊（不要為了湊數硬塞進不相關的區塊）。每次重新產生時要重新判斷分組是否需要調整
+     （例如新增筆記可能加入既有分組，或該藥物/主題目前還沒有分組、需要新建一個）。
+     ★卡片內「族群／重點結果／臨床意義」三欄的內容來源規則（使用者2026-08-17明確要求）：必須從該筆記
+     自己的「📋 PICO框架」（P欄位）與「💊 臨床結論」章節擷取濃縮，即沿用clinical-note-creator建立筆記時
+     就已經整理好的邏輯與結構，不要另外發明新的擷取方式或去外部重新分析文獻。若該筆記的💊臨床結論最近
+     有🔄結論異動紀錄，卡片內容應反映異動後的最新結論，並在.kb-update-note標注異動日期與重點。
+     ★2026-08-16使用者明確要求：這個分頁只收錄「來源類型＝文獻」的評讀筆記（SQL查詢時WHERE "來源類型"
+     = '文獻'），其他個人／參考型筆記（來源類型是null或其他類型，例如單科整理筆記、衛教資料、重要資料）
+     一律不列入這個分頁，也不需要幫它們建立「最後更新日期／最新更新結論」的追蹤狀態——這些筆記本來就不
+     是靠文獻更新維護的。之後任何一篇筆記若透過本儀表板首次補進文獻、「來源類型」被設為「文獻」或
+     「WhatsNew」，下次重新產生此分頁時就要把它加進來、並判斷歸入哪個藥物/主題分組。這個分頁不放intro
+     說明文字（2026-08-16使用者要求刪除原本的介紹段落），直接從第一個分組區塊開始。
+  8. 2026-08-16使用者也移除了各張卡片/區塊裡的「複製後貼到對話視窗傳送即可」提示文字，因為會重複、顯得
+     雜亂；完整的操作說明現在只在footer「🔄更新方式」統一講一次，不要在每張卡片旁邊重複這句話。
+  9. ★★2026-08-17使用者明確要求，之後重新產生此檔案永久適用：What's New分頁裡任何「說明篩選過程/方法論」
+     的文字都不要放進去，包括但不限於——某專科「已篩選為僅藥物相關項目，OO/OO等非藥物項目已省略」、
+     「此頁項目非常多（原始約N項），已篩選為與藥物治療相關的N項」、「此頁與多個專科高度重疊，以下僅列
+     尚未在其他分類出現過的項目」，以及跨分頁指標「🔗這篇也是/也列在「📝筆記更新」分頁的OO項目」。這類
+     .crossref／.sub-title說明文字這次已經全部刪除。篩選規則本身（見上面「👵老年醫學一科完整收錄，其餘
+     專科只放藥物相關」那條）繼續適用、繼續要照做，只是「怎麼篩的」這個過程不要寫出來讓使用者看到——
+     她要的是篩選後的乾淨結果，不是篩選過程的旁白。唯一還保留的說明性文字是footer「方法說明」整段（那是
+     使用者沒要求刪的，講的是整體方法論，不是個別分頁/卡片旁的碎碎念）。
+  10. ★★2026-08-17新增（使用者選擇「選項2」）：What's New分頁改用「輕量級比對」標記新項目，不寫入Notion、
+      不做任何持久化狀態，符合使用者「不用幫我記略過」的原則，只是把記憶範圍從「使用者的瀏覽狀態」換成
+      「上一版儀表板檔案本身」：
+      a. 每次重新產生此儀表板前，Claude要先讀取目前這個檔案（也就是使用者上次收到的版本）當作「上一版」，
+         取出What's New分頁裡每一則<li>項目的標題文字（<a>的文字內容，或<span class="no-link">的文字內容，
+         不含後面的期刊/年份/結論說明），整理成一份標題字串清單。
+      b. 這次掃描＋篩選出的新版What's New項目清單，逐一比對標題字串是否存在於上一版清單中：完全找不到
+         （表示上一版沒有這篇）的項目，在該<li>最前面（🚫按鈕之前）插入
+         <span class="wn-new-badge">🆕</span>徽章；有找到（表示上一版已出現過）的項目維持原樣、不加徽章。
+         ★2026-08-17：原本徽章是插在checkbox和🚫按鈕之間，但checkbox已經整個移除（見第5點），現在
+         直接插在🚫按鈕之前、<li>的最前面。
+      c. 這是「產生檔案當下的一次性比對」，不是頁面載入後用JS或localStorage做的事——比對邏輯完全在Claude
+         這一側完成，最終產出的HTML只是靜態多了一個徽章，沒有新增任何runtime邏輯或持久化狀態。
+      d. 比對方式是純文字字串比對（標題完全相同才算「上一版有」），不做語意比對；如果同一篇文章UpToDate
+         原文標題用字有微調，可能被誤判成新的，這是已知、可接受的限制，不需要為此另外建立唯一碼系統。
+      e. 徽章只出現在「🆕 What's New」分頁，不套用在「📝筆記更新」或「📚知識庫總覽」分頁（這兩個分頁性質
+         不同，不是每月掃描比對的對象）。★2026-08-17：徽章圖例文字「🆕本次掃描新增」原本放在分頁頂端
+         的.wn-intro區塊，後來.wn-intro整個被刪除、內容搬去footer「方法說明」（見第5點），這個圖例
+         現在也在footer那段文字的最後一行，不是分頁裡了；這不算第9點禁止的「篩選過程說明」（不是在解釋
+         篩選邏輯，只是圖例本身），可以保留。
+      f. 徽章判定只看「跟上一版檔案比對」的結果，跟使用者是否按過🚫略過無關；被略過的文章如果下次UpToDate
+         仍收錄同一篇，因為上一版檔案裡本來就有它，下次不會被標成🆕（這是正確、預期的行為）。
+      g. 2026-08-17這次是導入此功能的當次，不是真正的新掃描，所以這次不對任何項目加🆕徽章；下次使用者
+         要求重新掃描/更新時，才會用這個檔案本身當比對基準，開始出現真正的🆕標記。
+  11. ★★2026-08-17使用者明確要求：What's New分頁的「🚫略過」改名「🚫隱藏」，行為也改變——不再是移除，
+      而是把該<li>整個移動到這個分頁最下方新增的「📦 已隱藏」區塊（沿用.specialty可折疊樣式，
+      id="wn-hidden"，內含<ul id="wn-hidden-list">），並在按鈕上顯示「↩️ 取消隱藏」讓使用者隨時移回
+      原本的專科區塊（JS邏輯：把li.dataset.origin記錄成所屬.specialty的id，取消隱藏時用這個id找回原本
+      的<ul>塞回去，同時插入/移除.wn-origin-tag這個小標籤顯示原本來自哪一科）。
+      ★持久化設計（使用者被告知技術限制後，仍明確要求「都要記得，永遠記得」，不只是這次瀏覽）：這個
+      環境的Cowork artifact明確禁止在頁面裡用localStorage/sessionStorage等瀏覽器儲存API（會導致artifact
+      在Claude.ai/Cowork檢視器裡故障），沒辦法做到「使用者在瀏覽器裡按重新整理(F5)也記得」這種真正的
+      即時持久化，這件事已經跟使用者說明過。改用跟第10點🆕徽章同樣的技巧：把「哪些項目已隱藏」直接
+      烘焙進這個靜態HTML檔案本身，讓「記憶」發生在Claude規律重新產生此檔案的過程裡，不是瀏覽器執行期。
+      具體規則：
+      a. 每次重新產生此儀表板前，Claude要先讀取目前這個檔案（使用者上次收到的版本），找出
+         id="wn-hidden"底下目前有哪些<li>（即使用者上次已按過隱藏、還沒按取消隱藏的項目），取出每一則
+         的標題字串（比對規則同第10點：<a>或<span class="no-link">的文字內容，不含後面期刊/年份/結論）。
+      b. 這次掃描＋篩選出的新版What's New項目，逐一比對標題字串：如果這篇文章仍出現在新掃描結果裡、
+         且標題字串符合上一版「已隱藏清單」——直接把它放進新版檔案的id="wn-hidden-list"（而不是放回
+         原本專科區塊），讓隱藏狀態延續到新版本；沒比對到的項目維持原樣，放在其所屬專科區塊。
+      c. 這個延續機制只在Claude重新產生檔案時發生一次，不是頁面裡的JS/localStorage在做——所以使用者
+         在瀏覽器裡對同一份檔案按重新整理(F5)，剛剛用滑鼠點的隱藏/取消隱藏操作會重置回這個檔案原本
+         烘焙好的狀態（這是已知、跟使用者說明過的技術限制，不是bug）；只有「請Claude重新產生儀表板」
+         這個動作才會真正把當下的隱藏狀態往前延續，這也是為什麼使用者做完隱藏調整後最好請Claude重新
+         產生一次來「鎖住」這次的隱藏決定。
+      d. ★2026-08-17：原本這裡寫「checkbox跟隱藏狀態互不影響」，但checkbox＋批次加入筆記功能已經整個
+         移除（見第5點），這條規則不再適用。現在隱藏純粹是畫面上的整理/收納（把<li>移到最下方區塊），
+         不是刪除或排除掃描範圍，被隱藏的項目下次重新掃描時仍會被比對/更新，只是預設收在「已隱藏」裡。
+      e. 「📦 已隱藏」區塊本身也遵循.specialty可折疊樣式（預設收合），標題旁的count-badge顯示目前已
+         隱藏幾篇；為空時（0篇）用#wn-hidden-list:empty::after顯示提示文字「目前沒有已隱藏的項目」。
+      f. 2026-08-17這次是導入此功能的當次，尚未有任何項目被隱藏過，所以這次「已隱藏」區塊是空的；
+         下次重新產生時才會開始套用上面a-c的延續規則。
+  12. ★★2026-08-17使用者新增需求：What's New分頁可以自行調整專科優先順序，讓她想關注的科別排到前面。
+      這個需求的起因是移除「見上方」跨區塊指標邏輯（見上方段落，Drug Therapy那條規則旁的說明）之後，
+      同一篇文章可能同時完整出現在好幾個專科底下，使用者想把她最常看的專科排到最前面，減少往下滑的距離。
+      ★2026-08-17當天稍晚使用者明確要求把原本的▲▼上下移動按鈕改成真正的拖曳排序，取代掉原本的按鈕
+      設計（原本考慮拖曳在觸控裝置上手勢容易誤觸、跨瀏覽器不夠穩定才先做按鈕，但使用者還是要拖曳，
+      已照辦；之後不要自己改回按鈕版本，除非使用者又主動要求）。實作方式：
+      a. 用瀏覽器原生HTML5 Drag and Drop API（draggable="true" + dragstart/dragover/dragleave/drop/
+         dragend事件），不是額外的JS函式庫。每個.specialty整個區塊都設draggable="true"，並在
+         .specialty-head .left最前面插入一個小抓取手把圖示（.wn-drag-handle，內容是「⠿」，跟Notion
+         的拖曳手把很像），純視覺提示用，實際上整個標題列都能拖。拖曳時判斷滑鼠在目標區塊的上半部還是
+         下半部（getBoundingClientRect比較e.clientY），決定插入在該區塊之前還是之後，並用
+         .drag-over-top／.drag-over-bottom這兩個CSS class（用inset box-shadow畫一條藍線）做視覺提示。
+         因為draggable只有在滑鼠真的移動一段距離後才會觸發dragstart，單純點擊（沒有拖動）仍然會正常
+         觸發.specialty-head原本的click監聽器、正常展開/收合，兩者不衝突。
+      b. 「📦 已隱藏」區塊固定在最下方，不參與排序——JS的getReorderable()會排除id="wn-hidden"，它
+         既不能被拖曳、也不會出現在其他區塊的dragover/drop邏輯裡（因為根本沒有註冊這些事件監聽器），
+         所以不可能被拖到中間，也不可能有東西被拖到它下面。
+      c. 持久化規則跟第11點的隱藏功能完全一樣（因為localStorage/sessionStorage一樣被禁止）：這次調整
+         的順序只在目前這次瀏覽有效，重新整理(F5)會重置；但下次Claude重新產生此檔案時，要先讀取上一版
+         檔案裡What's New分頁各.specialty區塊（不含wn-hidden）目前的id順序，把新版本裡的區塊也依同樣
+         的id順序重新排列（新掃描到的專科、或上一版沒有的專科，維持原本清單順序，插入到最後），讓調整
+         過的排序延續到下一版。這條規則需要使用者之後再次確認優先順序延續是否符合預期，因為2026-08-17
+         這次還沒有實際跑過一輪「調整→重新產生→確認延續」的完整流程。
+-->
+<!--
+BUG NOTE：this file previously had two instances of a malformed closing tag `</span(` (missing `>`)
+that were fixed 2026-08-16 — if regenerating from an older cached copy of this file, grep for `</span(`
+and any other `</[a-z]+\(` pattern before shipping, since these render incorrectly in strict browsers.
+-->
 <style>
-  :root { color-scheme: light; }
+  .viz-root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --baseline:       #c3c2b7;
+    --border:         rgba(11,11,11,0.10);
+    --good:           #0ca30c;
+    --warning:        #fab219;
+    --serious:        #ec835a;
+    --critical:       #d03b3b;
+    --s1-blue:    #2a78d6;
+    --s2-orange:  #eb6834;
+    --s3-aqua:    #1baf7a;
+    --s4-yellow:  #eda100;
+    --s5-magenta: #e87ba4;
+    --s6-green:   #008300;
+    --s7-violet:  #4a3aa7;
+    --s8-teal:    #0f9b8e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --baseline:       #383835;
+      --border:         rgba(255,255,255,0.10);
+      --good:           #0ca30c;
+      --warning:        #fab219;
+      --serious:        #ec835a;
+      --critical:       #e66767;
+      --s1-blue:    #3987e5;
+      --s2-orange:  #d95926;
+      --s3-aqua:    #199e70;
+      --s4-yellow:  #c98500;
+      --s5-magenta: #d55181;
+      --s6-green:   #008300;
+      --s7-violet:  #9085e9;
+      --s8-teal:    #29b3a5;
+    }
+  }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
-    background: #f7f7f5;
-    color: #2b2b28;
+    background: var(--page);
+    font-family: system-ui, -apple-system, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    color: var(--text-primary);
   }
-  header {
-    position: sticky; top: 0; z-index: 20;
-    background: #ffffff;
-    border-bottom: 1px solid #e5e3de;
-    padding: 14px 20px 0 20px;
+  .wrap { max-width: 920px; margin: 0 auto; padding: 32px 20px 80px; }
+  header.top { margin-bottom: 28px; }
+  header.top h1 { font-size: 22px; margin: 0 0 6px; }
+  header.top .sub { color: var(--text-secondary); font-size: 14px; }
+  .stat-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin: 20px 0 24px;
   }
-  .title-row {
-    display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+  .stat-tile {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .stat-tile .num { font-size: 24px; font-weight: 600; line-height: 1.2; }
+  .stat-tile .label { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--grid); margin-bottom: 22px; }
+  .tab-btn {
+    background: transparent; border: none; border-bottom: 2px solid transparent;
+    padding: 10px 2px 12px; font-size: 14.5px; font-weight: 600; color: var(--text-secondary);
+    cursor: pointer; font-family: inherit;
+  }
+  .tab-btn:hover { color: var(--text-primary); }
+  .tab-btn.active { color: var(--s1-blue); border-bottom-color: var(--s1-blue); }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .intro {
+    font-size: 13px; color: var(--text-secondary); line-height: 1.7;
+    margin-bottom: 18px;
+  }
+  .intro .caveat { margin-top: 6px; color: var(--text-muted); font-size: 12px; }
+
+  section.dept { margin-bottom: 26px; }
+  .dept-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     margin-bottom: 10px;
   }
-  h1 { font-size: 18px; margin: 0; font-weight: 700; color: #1a1a18; }
-  .updated { font-size: 12px; color: #8a8578; }
-  .subtitle { font-size: 11.5px; color: #9c9788; margin: -6px 0 10px 0; }
-  .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
-  #search {
-    flex: 1; padding: 8px 12px; border: 1px solid #ddd9d0; border-radius: 8px;
-    font-size: 13px; outline: none; background: #faf9f6;
-  }
-  #search:focus { border-color: #b8927a; background: #fff; }
-  .tabs {
-    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 10px;
-    scrollbar-width: thin;
-  }
-  .tab {
-    flex: 0 0 auto; padding: 6px 13px; border-radius: 999px; font-size: 12.5px;
-    background: #f0efe9; color: #5c584d; cursor: pointer; border: 1px solid transparent;
-    white-space: nowrap; user-select: none; transition: all .12s;
-  }
-  .tab:hover { background: #e8e5dc; }
-  .tab.active { background: #3d3a33; color: #fff; }
-  .tab .count { opacity: .7; font-size: 11px; margin-left: 3px; }
-  main { max-width: 880px; margin: 0 auto; padding: 16px 20px 60px 20px; }
-  .empty { text-align: center; color: #999; padding: 60px 0; font-size: 13px; }
+  .dept-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .dept-head h2 { font-size: 15.5px; margin: 0; }
+  .dept-head .count { font-size: 12px; color: var(--text-muted); }
   .card {
-    background: #fff; border: 1px solid #e9e7e0; border-left: 4px solid #c9c4b6;
-    border-radius: 10px; padding: 12px 16px; margin-bottom: 10px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 8px;
   }
-  .card.guideline { border-left-color: #b8860b; }
-  .card.drugsafety { border-left-color: #b23a2e; }
-  .card.research { border-left-color: #3f6fa8; }
-  .card.review { border-left-color: #5a8a6b; }
-  .card a.title-link {
-    font-size: 14.5px; font-weight: 600; color: #1a1a18; text-decoration: none; line-height: 1.45;
+  .card .row1 { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+  .card a.title { font-size: 14px; font-weight: 600; color: var(--text-primary); text-decoration: none; }
+  .card a.title:hover { text-decoration: underline; }
+  .card span.title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
-  .card a.title-link:hover { text-decoration: underline; color: #7a4b2e; }
-  .meta { margin-top: 6px; font-size: 12px; color: #857f70; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .badge {
-    display: inline-block; font-size: 10.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 5px;
-    background: #eee; color: #666; letter-spacing: .2px;
+  .tag.update { background: rgba(236,131,90,0.16); color: var(--serious); }
+  .tag.bg { background: rgba(137,135,129,0.16); color: var(--text-secondary); }
+  .tag.ok { background: rgba(12,163,12,0.14); color: var(--good); }
+  .card .src { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+  .card .conclusion {
+    font-size: 13px; color: var(--text-primary); margin-top: 8px; line-height: 1.65;
+    background: rgba(42,120,214,0.06); border-radius: 6px; padding: 8px 10px;
   }
-  .badge.guideline { background: #fbf0d2; color: #8a6d10; }
-  .badge.drugsafety { background: #f9e2df; color: #9c342a; }
-  .badge.research { background: #e3ebf5; color: #2f5a8a; }
-  .badge.review { background: #e4efe7; color: #3d6b4d; }
-  .journal { font-weight: 600; color: #6b6656; }
-  .summary { margin-top: 7px; font-size: 12.5px; color: #55503f; line-height: 1.55; background: #faf8f2; border-radius: 6px; padding: 6px 9px; }
-  .cat-tags { margin-top: 6px; }
-  .cat-tag {
-    display: inline-block; font-size: 10.5px; background: #f2f0ea; color: #7a7563;
-    padding: 1px 7px; border-radius: 5px; margin-right: 4px;
+  .card .conclusion b { color: var(--s1-blue); }
+  .card .why { font-size: 12.5px; color: var(--text-secondary); margin-top: 8px; line-height: 1.6; }
+  .card .related { font-size: 12.5px; margin-top: 8px; }
+  .card .related a { color: var(--s1-blue); text-decoration: none; }
+  .card .related a:hover { text-decoration: underline; }
+  .card .actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card .crossref { font-size: 11.5px; color: var(--text-muted); margin-top: 8px; }
+  .btn-copy {
+    border: 1px solid var(--s1-blue);
+    background: rgba(42,120,214,0.08);
+    color: var(--s1-blue);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
   }
-  footer { text-align: center; font-size: 11px; color: #aaa; padding: 20px 0 40px; }
-  ::-webkit-scrollbar { height: 6px; }
-  ::-webkit-scrollbar-thumb { background: #ddd; border-radius: 3px; }
+  .btn-copy:hover { background: rgba(42,120,214,0.16); }
+  .btn-copy.copied { background: rgba(12,163,12,0.14); border-color: var(--good); color: var(--good); }
+  .btn-copy .hint { font-size: 11px; color: var(--text-muted); font-weight: 400; }
+  .empty-card {
+    background: var(--surface-1);
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+
+  /* What's New tab: collapsible specialty sections */
+  .specialty {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+  .specialty-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 14px 16px; cursor: pointer;
+  }
+  .specialty-head:hover { background: rgba(137,135,129,0.06); }
+  .specialty-head .left { display: flex; align-items: center; gap: 10px; }
+  .specialty-head h2 { font-size: 15px; margin: 0; }
+  .specialty-head .right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .wn-drag-handle {
+    cursor: grab; color: var(--text-muted); font-size: 14px; line-height: 1;
+    margin-right: 2px; user-select: none; flex-shrink: 0;
+  }
+  .wn-drag-handle:active { cursor: grabbing; }
+  .specialty.dragging { opacity: 0.4; }
+  .specialty.drag-over-top { box-shadow: inset 0 2px 0 var(--s1-blue); }
+  .specialty.drag-over-bottom { box-shadow: inset 0 -2px 0 var(--s1-blue); }
+  .count-badge {
+    font-size: 11.5px; font-weight: 600; color: var(--text-secondary);
+    background: rgba(137,135,129,0.14); padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+  }
+  .chevron { font-size: 11px; color: var(--text-muted); transition: transform .15s ease; }
+  .specialty.expanded .chevron { transform: rotate(90deg); }
+  .specialty-body { display: none; padding: 0 16px 14px; }
+  .specialty.expanded .specialty-body { display: block; }
+  .sub-group { margin-top: 10px; }
+  .sub-group:first-child { margin-top: 2px; }
+  .sub-group .sub-title { font-size: 12.5px; font-weight: 700; color: var(--text-primary); margin-bottom: 6px; }
+  .sub-group ul { margin: 0; padding-left: 18px; }
+  .sub-group li { font-size: 12.5px; color: var(--text-secondary); line-height: 1.7; margin-bottom: 4px; }
+  .sub-group li a { color: var(--s1-blue); text-decoration: none; font-weight: 600; }
+  .sub-group li a:hover { text-decoration: underline; }
+  .sub-group li .no-link { font-weight: 600; color: var(--text-primary); }
+  .wn-icon-btn {
+    border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary);
+    font-size: 10.5px; line-height: 1; width: 20px; height: 20px; border-radius: 5px; cursor: pointer;
+    margin-right: 3px; padding: 0; vertical-align: middle; position: relative; top: -1px;
+  }
+  .wn-icon-btn:hover { background: rgba(137,135,129,0.14); }
+  .wn-icon-btn[data-state="hidden"] { color: var(--s1-blue); border-color: var(--s1-blue); }
+  .wn-new-badge {
+    display: inline-block; font-size: 10px; font-weight: 700; color: #fff;
+    background: var(--s6-green); border-radius: 4px; padding: 1px 5px; margin-right: 5px;
+    vertical-align: middle; position: relative; top: -1px; letter-spacing: 0.2px;
+  }
+  .wn-origin-tag {
+    display: inline-block; font-size: 10px; font-weight: 700; color: #fff;
+    border-radius: 4px; padding: 1px 6px; margin-right: 6px;
+    vertical-align: middle; position: relative; top: -1px; white-space: nowrap;
+  }
+  #wn-hidden .specialty-head { background: rgba(137,135,129,0.05); }
+  #wn-hidden-list:empty::after {
+    content: "目前沒有已隱藏的項目";
+    display: block; font-size: 12.5px; color: var(--text-muted); padding: 4px 0 2px;
+  }
+
+  .btn-skip {
+    border: 1px solid var(--text-muted); background: transparent; color: var(--text-secondary);
+    font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px; cursor: pointer;
+  }
+  .btn-skip:hover { background: rgba(137,135,129,0.14); }
+  .btn-skip.copied { background: rgba(137,135,129,0.2); }
+
+  /* 知識庫總覽 tab: notes grouped by 藥物/主題（2026-08-17改版，取代原本依科別分組，改用「trial card」樣式） */
+  .kb-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+  }
+  .kb-card:last-child { margin-bottom: 0; }
+  .kb-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .kb-card a.kb-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); text-decoration: none; line-height: 1.4; }
+  .kb-card a.kb-title:hover { text-decoration: underline; color: var(--s1-blue); }
+  .kb-evidence-badge {
+    display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600;
+    padding: 3px 8px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
+  }
+  .kb-evidence-badge.high { background: rgba(12,163,12,0.14); color: var(--good); }
+  .kb-evidence-badge.midhigh { background: rgba(42,120,214,0.14); color: var(--s1-blue); }
+  .kb-evidence-badge.mid { background: rgba(250,178,25,0.16); color: var(--warning); }
+  .kb-evidence-badge.low { background: rgba(137,135,129,0.16); color: var(--text-secondary); }
+  .kb-evidence-badge.mech { background: rgba(74,58,167,0.14); color: var(--s7-violet); }
+  .kb-rows { margin-top: 7px; font-size: 12px; color: var(--text-secondary); line-height: 1.7; }
+  .kb-row { display: flex; gap: 6px; }
+  .kb-row .kb-label { flex-shrink: 0; color: var(--text-muted); font-weight: 600; min-width: 58px; }
+  .kb-update-note { margin-top: 7px; font-size: 11.5px; color: var(--good); font-weight: 600; }
+
+  footer {
+    margin-top: 36px;
+    padding-top: 18px;
+    border-top: 1px solid var(--grid);
+    font-size: 12px;
+    color: var(--text-muted);
+    line-height: 1.8;
+  }
+  footer a { color: var(--text-secondary); }
 </style>
 </head>
 <body>
+<div class="viz-root">
+<div class="wrap">
 
-<header>
-  <div class="title-row">
-    <h1>📰 醫學文獻瀏覽 — NEJM · JAMA · Lancet · Guideline · 藥物安全</h1>
-    <span class="updated" id="updatedLabel"></span>
+  <header class="top">
+    <h1>📚 文獻更新儀表板</h1>
+    <div class="sub">臨床文獻知識庫 · 最後掃描：2026-08-15 · 下次更新：手動觸發</div>
+  </header>
+
+  <div class="stat-row">
+    <div class="stat-tile"><div class="num">3</div><div class="label">建議更新的筆記</div></div>
+    <div class="stat-tile"><div class="num">27+1</div><div class="label">UpToDate專科＋Practice Changing</div></div>
+    <div class="stat-tile"><div class="num">5</div><div class="label">掃描來源</div></div>
+    <div class="stat-tile"><div class="num" style="color:var(--good)">已連線</div><div class="label">UpToDate 帳號狀態</div></div>
   </div>
-  <div class="subtitle">僅收錄與藥物治療相關的文章（含具體藥品／藥物分類／疫苗／指引中的藥物治療建議）及運動處方相關文章，已排除純影像、基因、流行病學、手術技術等非藥物主題；僅納入近2年內發表之文章</div>
-  <div class="search-row">
-    <input id="search" type="text" placeholder="搜尋標題、期刊、關鍵字...">
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="whatsnew">🆕 What's New（依專科）</button>
+    <button class="tab-btn" data-tab="notes">📝 筆記更新</button>
+    <button class="tab-btn" data-tab="library">📚 知識庫總覽</button>
   </div>
-  <div class="tabs" id="tabs"></div>
-</header>
 
-<main>
-  <div id="list"></div>
-  <div class="empty" id="emptyMsg" style="display:none;">沒有符合的結果</div>
-</main>
+  <!-- ============ TAB 1: 筆記更新（對照Notion筆記） ============ -->
+  <div class="tab-panel" id="tab-notes">
 
-<footer>資料來源：PubMed / JAMA Network / FDA Drug Safety Communications　每日更新（07:00）　僅顯示與藥物相關文章　僅收錄近2年內文章</footer>
+  <!-- 心臟科 Cardiovascular medicine -->
+  <section class="dept">
+    <div class="dept-head">
+      <span class="dept-dot" style="background:var(--s1-blue)"></span>
+      <h2>心臟科</h2>
+      <span class="count">1 篇建議更新</span>
+    </div>
+
+    <div class="card">
+      <div class="row1">
+        <a class="title" href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00747-6/abstract" target="_blank">OPTIMA-AF: 1-month versus 12-month dual antithrombotic therapy after PCI in atrial fibrillation</a>
+        <span class="tag update">建議更新</span>
+      </div>
+      <div class="src">The Lancet, 2026;408:440 · Sotomi Y, Kozuma K, Higuchi Y, et al. · 經 UpToDate「What's New in Cardiovascular Medicine」(Aug 2026) 收錄</div>
+      <div class="conclusion"><b>結論：</b>1079名AF合併PCI病人隨機分派至DOAC+P2Y12合併治療1個月 vs 12個月（其後均改DOAC單獨使用）。死亡與栓塞事件兩組相近（且均低於預期發生率）；1個月組出血風險顯著較低（HR 0.50）。支持AF合併慢性冠心症病人PCI後可考慮較短的雙重抗栓治療期，但仍需更多資料確認安全性與效益。</div>
+      <div class="why">你的筆記目前完全延伸自AF相關試驗（AUGUSTUS/WOEST）做跨族群推論到PE/VTE病人，這是最新一筆同類AF族群RCT證據。我已用notion-fetch核對過筆記全文的「納入文獻」表格，確認還沒有這篇，可以真的補進去。</div>
+      <div class="related">🔗 相關筆記：<a href="https://app.notion.com/p/3b588f979b3d8181b21ee9fef9df20ce" target="_blank">PE需長期抗凝病人合併PCI之DAPT/三重療法與療程</a></div>
+      <div class="actions">
+        <button class="btn-copy" data-copy="幫我把這篇文獻加進「PE需長期抗凝病人合併PCI之DAPT/三重療法與療程」這篇Notion筆記：OPTIMA-AF trial（Sotomi Y et al., Lancet 2026;408:440），連結 https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00747-6/abstract。結論是AF合併PCI病人DOAC+P2Y12合併1個月 vs 12個月療程，死亡/栓塞事件相近、1個月組出血風險較低(HR 0.50)，請依照筆記既有格式補進納入文獻表格與逐篇評讀，並更新更新歷程。">📋 複製更新指令</button>
+        <button class="btn-skip">🚫 略過</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 肺部與重症／心臟科共用 -->
+  <section class="dept">
+    <div class="dept-head">
+      <span class="dept-dot" style="background:var(--s4-yellow)"></span>
+      <h2>肺部與重症・抗凝相關</h2>
+      <span class="count">2 篇建議更新</span>
+    </div>
+
+    <div class="card">
+      <div class="row1">
+        <a class="title" href="https://www.nejm.org/doi/full/10.1056/NEJMoa2510703" target="_blank">Bleeding Risk with Apixaban vs. Rivaroxaban in Acute Venous Thromboembolism</a>
+        <span class="tag update">建議更新</span>
+      </div>
+      <div class="src">New England Journal of Medicine, 2026 (COBRRA trial) · PMID 41812192 · 經 UpToDate「What's New」收錄 (Mar 2026)</div>
+      <div class="conclusion"><b>結論：</b>2760名新診斷VTE病人隨機分派至apixaban 5mg BID或rivaroxaban 20mg QD（初始高劑量期後）治療3個月。Apixaban組臨床相關出血顯著較低（3.3% vs 7.1%），VTE復發率兩組相當；差異在治療前21天最明顯，顯示可能與rivaroxaban早期較高劑量的峰值濃度有關。</div>
+      <div class="why">你的筆記討論「血尿入院後為什麼停Apixaban改用DAPT」，這篇是Apixaban本身出血風險側寫最新的頭對頭RCT證據，可以用來補充「為什麼優先選Apixaban／它出血風險本來就相對低」這個背景。我已核對過筆記全文，目前沒有引用這篇。</div>
+      <div class="related">🔗 相關筆記：<a href="https://app.notion.com/p/3b588f979b3d818f8df1ca9c5e1496b8" target="_blank">血尿入院時停用Apixaban改用Clopidogrel+Aspirin之可能原因</a></div>
+      <div class="actions">
+        <button class="btn-copy" data-copy="幫我把這篇文獻加進「血尿入院時停用Apixaban改用Clopidogrel+Aspirin之可能原因」這篇Notion筆記：COBRRA trial - Bleeding Risk with Apixaban vs. Rivaroxaban in Acute VTE（NEJM 2026, PMID 41812192），連結 https://www.nejm.org/doi/full/10.1056/NEJMoa2510703。結論是2760人RCT，apixaban臨床相關出血顯著較低(3.3% vs 7.1%)、VTE復發率相當，差異在前21天最明顯，請依照筆記既有格式補進納入文獻表格與逐篇評讀，並更新更新歷程。">📋 複製更新指令</button>
+        <button class="btn-skip">🚫 略過</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row1">
+        <a class="title" href="https://www.ahajournals.org/doi/10.1161/CIR.0000000000001415" target="_blank">2026 AHA/ACC/ACCP/ACEP/CHEST/SCAI/SHM/SIR/SVM/SVN Guideline for the Evaluation and Management of Acute Pulmonary Embolism in Adults</a>
+        <span class="tag update">建議更新</span>
+      </div>
+      <div class="src">Circulation, 2026（首部AHA/ACC官方PE指引，2026年2月發布）· 經 UpToDate「What's New in Pulmonary and Critical Care Medicine」收錄 (Mar 2026)</div>
+      <div class="conclusion"><b>結論：</b>這是一份全新的多學會聯合PE評估與治療官方指引（非單篇研究），涵蓋風險分層、抗凝藥物選擇、再灌流治療建議等完整框架。我還沒有逐條讀過指引全文內容，只確認了它的存在與發布時間，實際結論需要進一步讀取後才能填入。</div>
+      <div class="why">你有兩篇PE相關筆記（DOAC療程、PE+PCI雙三重療法），這份指引等級證據高於個別RCT推論，值得整篇對照有沒有跟你現有結論不一致的地方。發布期刊是Circulation，不在你指定的NEJM/Lancet/JAMA/BMJ清單內，但因為是透過UpToDate收錄進來的，我還是列出來給你參考；之後獨立掃描4大期刊時不會主動去找Circulation的內容。</div>
+      <div class="related">🔗 相關筆記：<a href="https://app.notion.com/p/3b588f979b3d81d6b89dc341b6a8cc0d" target="_blank">PE病人DOAC治療應持續多久</a>、<a href="https://app.notion.com/p/3b588f979b3d8181b21ee9fef9df20ce" target="_blank">PE需長期抗凝病人合併PCI之DAPT/三重療法與療程</a></div>
+      <div class="actions">
+        <button class="btn-copy" data-copy="幫我讀一次2026 AHA/ACC肺栓塞(PE)官方指引全文(Circulation 2026, https://www.ahajournals.org/doi/10.1161/CIR.0000000000001415)，整理出跟我「PE病人DOAC治療應持續多久」和「PE需長期抗凝病人合併PCI之DAPT/三重療法與療程」這兩篇筆記相關的具體建議，並告訴我有沒有跟現有筆記結論不一致的地方，再幫我更新筆記。">📋 複製更新指令</button>
+        <button class="btn-skip">🚫 略過</button>
+      </div>
+    </div>
+
+    <div class="empty-card">✅ IV Amiodarone肝毒性、Tranexamic acid於顱內出血——這次掃描沒有相關新項目，筆記維持現狀。</div>
+  </section>
+
+  <!-- 其他背景參考 -->
+  <section class="dept">
+    <div class="dept-head">
+      <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+      <h2>其他背景參考（非直接建議更新）</h2>
+      <span class="count">1 篇</span>
+    </div>
+
+    <div class="card">
+      <div class="row1">
+        <a class="title" href="https://jamanetwork.com/journals/jama/article-abstract/2852324" target="_blank">Dapagliflozin and Acute Kidney Injury Following Cardiac Surgery: A Randomized Clinical Trial</a>
+        <span class="tag bg">背景參考</span>
+      </div>
+      <div class="src">JAMA, 2026（MERCURI-2 trial）· Oosterom-Eijmael MJP et al. · 經 UpToDate「What's New in Nephrology and Hypertension」收錄 (Aug 2026)</div>
+      <div class="why">是SGLT2i用來「預防」術後AKI的新角度，跟你筆記問的「UTI後該不該永久停用dapagliflozin」是不同的臨床問題，僅供background認識該藥物最新研究動態，不建議直接引用進現有筆記。</div>
+      <div class="related">🔗 相關筆記：<a href="https://app.notion.com/p/3b588f979b3d816a8740fc5153d3fd39" target="_blank">BPH病人因UTI住院，是否需永久停用dapagliflozin？</a></div>
+      <div class="actions">
+        <button class="btn-skip">🚫 略過</button>
+      </div>
+    </div>
+
+    <div class="empty-card">✅ SGLT2抑制劑 vs DPP-4抑制劑、STOPPFrail vs STOPP、Ketosteril——這次UpToDate＋4大期刊掃描沒有找到直接相關的新項目。</div>
+  </section>
+
+  </div>
+  <!-- ============ /TAB 1 ============ -->
+
+  <!-- ============ TAB 2: What's New（依UpToDate專科分類，不對照筆記） ============ -->
+  <div class="tab-panel active" id="tab-whatsnew">
+
+    <!-- 老年醫學 -->
+    <div class="specialty" id="wn-geri">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s5-magenta)"></span>
+          <h2>👵 老年醫學動態 (Geriatrics)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">10 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00759-2/fulltext" target="_blank">Dual mobility vs standard cups in total hip replacement for displaced femoral neck fractures</a>（Duality trial, The Lancet 2026）— 高脫位風險老人使用dual mobility假體，脫位／再手術率較標準cup低。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2509306" target="_blank">Ensitrelvir for Covid-19 postexposure prophylaxis</a>（SCORPIO-PEP trial, NEJM 2026）— 建議高風險老人（≥65歲、共病）暴露後72小時內使用，可降低約2/3症狀性感染風險。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.aaojournal.org/article/S0161-6420(25)00619-0/abstract" target="_blank">Lifestyle changes and progression to advanced AMD in high genetic risk individuals</a>（Ophthalmology, 2025-26）— 高基因風險黃斑部病變病人，健康飲食／生活型態與較低的疾病進展風險相關（確切倍數未能於摘要核對，僅供方向性參考）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/article-abstract/2849335" target="_blank">Weight loss in older patients with persistent atrial fibrillation</a>（LOSE-AF trial, JAMA 2026）— 老年持續性AF病人減重介入雖達成體重下降，但未能改善AF症狀負擔，與年輕族群結果不同。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2847282" target="_blank">Discontinuation of levothyroxine in adults aged 60 years or older</a>（JAMA, 2026）— ≥60歲整體26%可成功停藥並維持甲狀腺功能正常；劑量≤50mcg/day者成功率達64%。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/news-events-human-drugs/fda-approves-first-oral-carbapenem-therapy-complicated-urinary-tract-infections" target="_blank">Tebipenem pivoxil (Utebzi)</a>（FDA approval, 2026）— 首個口服carbapenem，用於複雜性泌尿道感染（含ESBL菌株），保留給無其他口服選項者。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-warning-about-vitamin-b6-deficiency-and-associated-seizures-drug-products-containing" target="_blank">Vitamin B6 deficiency and seizures with carbidopa-levodopa</a>（FDA Drug Safety Communication, 2026）— 高劑量carbidopa-levodopa（carbidopa ≥1000mg/day）可能導致B6缺乏及癲癇，建議監測B6濃度，老年巴金森病人常見用藥。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00459-9/fulltext" target="_blank">Oral semaglutide in early-stage symptomatic Alzheimer's disease (EVOKE/EVOKE+)</a>（The Lancet, 2026）— amyloid確診早期AD病人，semaglutide 14mg未能減緩臨床進展（主要終點未達標）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2844764" target="_blank">Coffee and tea intake, dementia risk, and cognitive function</a>（JAMA, 2026）— 長期世代追蹤，每天約2-3杯含咖啡因咖啡/茶與較低失智發生率及較佳晚年認知功能相關。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://journals.lww.com/greenjournal/fulltext/9900/updated_guidance_regarding_the_role_of.1505.aspx" target="_blank">Updated guidance on evaluating postmenopausal bleeding</a>（ACOG, Obstet Gynecol 2026）— 建議初步評估同時做子宮內膜採樣＋經陰道超音波，不再單用超音波篩檢。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 運動醫學 -->
+    <div class="specialty" id="wn-sports">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s4-yellow)"></span>
+          <h2>🏃 運動醫學動態 (Sports Medicine, Primary Care)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://pubmed.ncbi.nlm.nih.gov/40920736/" target="_blank">Daily use of a broad-spectrum CBD supplement produces detectable WADA-prohibited cannabinoids in urine</a>（Med Sci Sports Exerc, 2026）— 每日使用「broad-spectrum」CBD補充品會在尿液檢出WADA禁用大麻素成分（CBG、CBDV），運動後濃度更高，提醒選手/教練/臨床人員注意。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 心臟科 -->
+    <div class="specialty" id="wn-cardio">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s1-blue)"></span>
+          <h2>🫀 心臟科動態 (Cardiovascular Medicine)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">2 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00747-6/abstract" target="_blank">OPTIMA-AF: 1-month vs 12-month dual antithrombotic therapy after PCI in atrial fibrillation</a>（The Lancet, 2026）— AF合併PCI病人，1個月組出血風險顯著較低(HR 0.50)、死亡/栓塞事件相近。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2601005" target="_blank">Discontinuation of beta-blocker therapy after myocardial infarction</a>（SMART-DECISION trial, NEJM 2026）— LVEF正常者MI後1年停用beta blocker，心血管結果不劣於繼續使用。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 肺部與重症 -->
+    <div class="specialty" id="wn-pulm">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s7-violet)"></span>
+          <h2>🫁 肺部與重症動態 (Pulmonary and Critical Care)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">2 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2510703" target="_blank">Bleeding risk with apixaban vs rivaroxaban in acute VTE</a>（COBRRA trial, NEJM 2026）— apixaban臨床相關出血顯著較低(3.3% vs 7.1%)，VTE復發率相當。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.ahajournals.org/doi/10.1161/CIR.0000000000001415" target="_blank">2026 AHA/ACC guideline for evaluation and management of acute pulmonary embolism</a>（Circulation, 2026）— 首部多學會聯合PE官方指引，涵蓋風險分層、抗凝藥物選擇、再灌流治療建議。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 腎臟科 -->
+    <div class="specialty" id="wn-renal">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+          <h2>🧪 腎臟科動態 (Nephrology and Hypertension)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/article-abstract/2852324" target="_blank">Dapagliflozin and acute kidney injury following cardiac surgery</a>（MERCURI-2 trial, JAMA 2026）— SGLT2抑制劑用於「預防」心臟手術後AKI的新角度研究。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Practice Changing Updates -->
+    <div class="specialty" id="wn-pcu">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s2-orange)"></span>
+          <h2>⭐ Practice Changing Updates（僅列藥物相關）</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">13 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2603649" target="_blank">Aspirin for VTE prophylaxis after hip/knee arthroplasty</a>（NEJM, 2026）— 低風險病人單用aspirin取代DOAC/LMWH。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2601486" target="_blank">Perioperative enfortumab vedotin + pembrolizumab for muscle-invasive bladder cancer</a>（NEJM, 2026）— 兩年無事件存活率(79% vs 66%)及總存活率(87% vs 81%)優於標準化療，FDA已核准。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2600157" target="_blank">Shortened lenalidomide maintenance in standard-risk myeloma</a>（NEJM, 2026）— 兩年固定療程與無限期維持存活相近但毒性較低，建議改為兩年療程。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2604625" target="_blank">Finerenone for non-diabetic chronic kidney disease</a>（NEJM, 2026）— 蛋白尿CKD（非糖尿病）病人加用finerenone，腎臟/心血管複合結果呈較低趨勢。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2509306" target="_blank">Ensitrelvir for Covid-19 postexposure prophylaxis</a>（SCORPIO-PEP trial, NEJM 2026）— 建議高風險老人（≥65歲、共病）暴露後72小時內使用，可降低約2/3症狀性感染風險。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Updated AASLD chronic hepatitis B guideline</span>（Hepatology, 2026）— 免疫耐受期合併肝硬化/肝癌高風險因子病人建議接受抗病毒治療。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2511218" target="_blank">Palbociclib maintenance for HR+/HER2+ advanced breast cancer</a>（NEJM, 2026）— 加入palbociclib延長無惡化存活期(44 vs 29個月)，中性球/白血球低下增加。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/abs/10.1056/NEJMoa2507532" target="_blank">Discontinuing antiplatelet therapy after PCI in patients on oral anticoagulants</a>（AQUATIC/另一試驗, NEJM 2025-26）— PCI後6-12個月持續抗血小板無額外益處反增死亡/出血風險，建議多數病人停用。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2513032" target="_blank">Fish oil supplementation in long-term hemodialysis patients</a>（NEJM, 2026）— 高劑量魚油組3.5年嚴重心血管事件較低，總死亡率未達顯著。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(25)01562-4/abstract" target="_blank">Clopidogrel vs aspirin for secondary prevention in chronic coronary disease</a>（The Lancet, 2025）— clopidogrel組心血管/腦血管不良事件較低，出血/死亡率相近，建議作為長期首選。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2413258" target="_blank">Semaglutide for metabolic dysfunction-associated steatohepatitis (MASH)</a>（NEJM, 2025）— 72週纖維化改善率優於安慰劑(37% vs 22%)，FDA已核准此適應症。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/10.1056/NEJMoa2411664" target="_blank">Brensocatib for frequent bronchiectasis exacerbations</a>（NEJM, 2025）— 兩劑量組年惡化率皆降低20%，已於美國核准（非CF支氣管擴張症，&gt;12歲）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Chikungunya vaccine choice for travelers</span>（FDA/CDC/ACIP, 2025）— 活性減毒疫苗IXCHIQ因老年族群嚴重不良反應遭FDA撤銷核准，建議優先選用重組VLP疫苗VIMKUNYA。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 過敏免疫科 -->
+    <div class="specialty" id="wn-allergy">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+          <h2>🤧 過敏免疫科動態 (Allergy and Immunology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">7 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2516505" target="_blank">Macrolides ineffective for acute wheezing in young children</a>（NEJM, 2026）— 840名學齡前兒童試驗因無效提前終止，5天azithromycin未改善喘鳴症狀評分。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lanres/article/PIIS2213-2600(25)00457-6/abstract" target="_blank">Budesonide-glycopyrrolate-formoterol improves asthma outcomes</a>（Lancet Respir Med, 2026）— 加入抗膽鹼藥glycopyrrolate顯著降低氣喘惡化率(RR 0.86)，促成FDA核准新三合一吸入劑。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2407376" target="_blank">Gene therapy for leukocyte adhesion deficiency type I</a>（NEJM, 2025）— FDA核准首個LAD I基因療法marnetegragene autotemcel。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2600931" target="_blank">Investigational gene editing therapy for hereditary angioedema</a>（NEJM, 2026）— 單次輸注CRISPR藥物lonvoguran ziclumeran顯著降低月發作率(0.26 vs 2.10)，屬永久基因改變。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Dupilumab reduces infection risk in atopic dermatitis</span>（J Eur Acad Dermatol Venereol, 2025）— TriNetX世代研究顯示dupilumab較cyclosporine/methotrexate降低感染風險，見皮膚科動態。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Risk of PE/DVT with JAK inhibitors for atopic dermatitis</span>（J Eur Acad Dermatol Venereol, 2025）— JAK抑制劑組PE/DVT風險較dupilumab組增加近三倍，建議謹慎評估後使用。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">New guidance on hypersensitivity to drug excipients</span>（EAACI position paper, Allergy 2026）— 首份藥物賦形劑過敏立場聲明，PEG（常見於瀉劑與腎上腺皮質類固醇針劑）為最常見致敏賦形劑。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 麻醉科 -->
+    <div class="specialty" id="wn-anes">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s7-violet)"></span>
+          <h2>💉 麻醉科動態 (Anesthesiology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">5 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00851-2/abstract" target="_blank">Anticoagulation in ECMO (RATE trial)</a>（The Lancet, 2026）— 330名ECMO病人試驗顯示低劑量未分餾肝素降低嚴重出血（未達顯著）且未增加血栓栓塞。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2849321" target="_blank">Tetrasodium EDTA CVC locking solution</a>（JAMA, 2026）— 1468名ICU病人試驗，4%四鈉EDTA鎖管液降低導管阻塞/溶栓/血流感染複合結局。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/drug-alerts-and-statements/fda-alerts-health-care-providers-cases-neurologic-complications-general-anesthesia-linked-genetic" target="_blank">Neurologic complications with general anesthesia in Venezuelan-ancestry patients</a>（FDA Alert, 2026）— 罕見粒線體基因變異（委內瑞拉母系血統相關）病人使用含sevoflurane等全身麻醉後發生嚴重神經併發症甚至死亡，建議此族群優先考慮其他麻醉方式。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2515820" target="_blank">Tranexamic acid for major noncardiac surgery</a>（NEJM, 2026）— 逾8000名高出血風險病人試驗，靜脈TXA降低輸血需求(7.4% vs 9.8%)且未增加VTE風險。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">SCCM guidelines on neuromuscular blockade in ARDS</span>（Crit Care Med, 2026）— 建議NMB僅用於保護性通氣仍嚴重低血氧或明顯人機不同步病人，輸注應限時（&lt;48小時）。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 皮膚科 -->
+    <div class="specialty" id="wn-derm">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s5-magenta)"></span>
+          <h2>🧴 皮膚科動態 (Dermatology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">8 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">iPLEDGE program updates for isotretinoin</span>（FDA, 2026年8月生效）— 取消逾期未領藥者驗孕等待期，並允許居家驗孕結果用於治療期間監測。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jamadermatology/fullarticle/2842471" target="_blank">Investigational vixarelimab for prurigo nodularis</a>（JAMA Dermatol, 2026）— IL-31/OSMRβ單株抗體16週後較安慰劑更能降低最嚴重搔癢評分。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Dupilumab reduces infection risk in atopic dermatitis</span>（J Eur Acad Dermatol Venereol, 2025）— 近3萬名病人TriNetX世代研究，dupilumab較cyclosporine/methotrexate降低感染風險。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Risk of PE/DVT with JAK inhibitors for atopic dermatitis</span>（J Eur Acad Dermatol Venereol, 2025）— JAK抑制劑組PE/DVT風險較dupilumab組增加近三倍。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2411721" target="_blank">High-dose vs standard-dose ivermectin for severe scabies</a>（NEJM, 2026）— 逾130名重度疥瘡病人試驗，高劑量與標準劑量（併permethrin）治癒率相近，支持標準劑量療法。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jamadermatology/fullarticle/2849327" target="_blank">Ixekizumab plus tirzepatide for psoriasis with overweight/obesity</a>（JAMA Dermatol, 2026）— 合併tirzepatide較單用ixekizumab更能同時改善皮膚清除與體重。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Investigational imsidolimab for generalized pustular psoriasis</span>（NEJM Evidence, 2026）— IL-36受體拮抗劑單劑輸注優於安慰劑，4週皮膚幾近清除率更高（NEJM Evidence非核心四期刊，未查連結）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Investigative topical ivarmacitinib for mild-moderate atopic dermatitis</span>（Br J Dermatol, 2026）— 外用JAK1抑制劑較賦形劑更多達皮膚幾近清除及EASI-75。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 急診醫學 -->
+    <div class="specialty" id="wn-em">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s1-blue)"></span>
+          <h2>🚑 急診醫學動態 (Emergency Medicine)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">5 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2516567" target="_blank">Catheter-directed thrombolysis vs anticoagulation for pulmonary embolism</a>（NEJM, 2026）— 544名中高風險PE病人試驗，導管導向溶栓顯著降低死亡/代償失調/復發複合結局(4% vs 10%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Updated Surviving Sepsis Campaign guidelines</span>（Crit Care Med, 2026）— MAP目標60-70mmHg具彈性，強調避免過度輸液、儘速降階抗生素。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2845042" target="_blank">ED-initiated injectable extended-release buprenorphine</a>（JAMA, 2026）— 近2000名急診OUD病人試驗，注射型buprenorphine與舌下錠治療持續參與率相近。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">New recommendations on activated charcoal for overdoses</span>（Clin Toxicol, 2026）— 對acetaminophen/水楊酸/verapamil等延長給藥時間窗，具腸胃滯留特性藥物建議追加劑量。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Cardiotoxicity of supratherapeutic loperamide</span>（FDA既有警訊，<a href="https://www.fda.gov/media/98335/download" target="_blank">原始通報為2016年</a>，非本次新增，僅供背景複習）— 近130例過量案例回顧，每日20-40mg即可能引發嚴重心臟毒性；過量使用可能導致QT延長及致命性心律不整，這次UpToDate清單重提此警語，並非有新資料。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 內分泌與糖尿病科 -->
+    <div class="specialty" id="wn-endo">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s6-green)"></span>
+          <h2>🩸 內分泌與糖尿病科動態 (Endocrinology and Diabetes Mellitus)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">12 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://academic.oup.com/jcem/article/111/4/938/8402242" target="_blank">Fasting vs nonfasting, dose-adjusted levothyroxine ingestion</a>（J Clin Endocrinol Metab, 2026）— 早餐配服＋劑量提高約15%，TSH控制與空腹服用相當，方便性提升。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Teplizumab to preserve insulin production in stage 3 T1D</span>（FDA label update, 2026）— 抗CD3單株抗體teplizumab獲加速核准，延緩臨床期T1D病童內生胰島素分泌下降。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Expanded teplizumab indication to delay stage 2 T1D onset</span>（Diabetologia, 2026）— FDA擴大適應症至1歲以上（原8歲以上）第二期T1D兒童。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2840675" target="_blank">Automated insulin delivery during pregnancy in T1D (CIRCUIT trial)</a>（JAMA, 2025）— 91名孕婦試驗，Control-IQ+自動給藥系統增加妊娠特定目標範圍內時間並減少低血糖時間。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2848078" target="_blank">Once-weekly basal insulin icodec for type 2 diabetes</a>（JAMA, 2026）— 首個核准之每週一次基礎胰島素，降糖效果與低血糖率與每日基礎胰島素相近。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Discontinuation of GLP-1 therapy and cardiovascular risk</span>（BMJ Med, 2026）— 持續使用GLP-1藥物三年心血管事件風險降低，但停藥/中斷≥1.5年者風險回升。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">New ACP guidelines for obesity management</span>（Ann Intern Med, 2026）— 建議semaglutide/tirzepatide作為BMI≥30（或27-30併相關疾病）成人第一線藥物。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00656-2/abstract" target="_blank">Reduced tirzepatide maintenance dosing and weight regain (SURMOUNT-MAINTAIN)</a>（The Lancet, 2026）— 維持最大耐受劑量者52週體重減少22%，降至5mg者僅17%。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Loss of muscle mass with GLP-1-based agents</span>（Ann Intern Med, 2026）— 35項研究系統性回顧，GLP-1類藥物減重中近三成來自肌肉量下降。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2511774" target="_blank">Orforglipron for obesity</a>（NEJM/Lancet, 2025-26）— 口服小分子GLP-1藥物獲FDA核准用於肥胖/過重成人，為第二個口服GLP-1減重藥。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/landia/article/PIIS2213-8587(25)00226-8/abstract" target="_blank">Subcutaneous semaglutide 7.2 mg for obesity (STEP UP)</a>（Lancet Diabetes Endocrinol, 2025）— 72週後較2.4mg劑量多減輕約3%體重，胃腸道副作用較常見但無嚴重不良反應增加。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2847282" target="_blank">Deprescribing levothyroxine in older individuals</a>（JAMA, 2026）— 370名≥60歲病人研究，26%可成功逐步停用，低劑量（≤50mcg）者成功率達64%，見👵老年醫學動態。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 家庭醫學科 -->
+    <div class="specialty" id="wn-fm">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s4-yellow)"></span>
+          <h2>🏠 家庭醫學科動態 (Family Medicine)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">9 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-warning-about-vitamin-b6-deficiency-and-associated-seizures-drug-products-containing" target="_blank">Vitamin B6 deficiency and seizures with carbidopa-levodopa</a>（FDA Drug Safety Communication, 2026）— 高劑量carbidopa-levodopa（carbidopa ≥1000mg/day）可能導致B6缺乏及癲癇，建議監測B6濃度。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2509306" target="_blank">Ensitrelvir for Covid-19 postexposure prophylaxis</a>（SCORPIO-PEP trial, NEJM 2026）— 建議高風險老人（≥65歲、共病）暴露後72小時內使用，可降低約2/3症狀性感染風險。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/news-events-human-drugs/fda-approves-first-oral-carbapenem-therapy-complicated-urinary-tract-infections" target="_blank">Tebipenem pivoxil (Utebzi)</a>（FDA approval, 2026）— 首個口服carbapenem，用於複雜性泌尿道感染（含ESBL菌株），保留給無其他口服選項者。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Expanded PrEP options for HIV via vaginal sex</span>（DHHS guideline, 2026）— 新增長效注射cabotegravir及lenacapavir為經陰道暴露（含孕婦）PrEP選項。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/article-abstract/2847162" target="_blank">Evolocumab in diabetes at high cardiovascular risk (VESALIUS-CV)</a>（JAMA, 2026）— 3655名高風險糖尿病成人試驗，加用evolocumab降低全因死亡率(7.8% vs 10.1%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Fosfomycin vs nitrofurantoin for acute simple cystitis</span>（RCT, 2026）— 單劑fosfomycin治癒率低於5天nitrofurantoin療程(59% vs 74%)，支持優先選用nitrofurantoin。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Amoxicillin vs amoxicillin-clavulanate for acute sinusitis</span>（回溯配對世代研究, 2026）— 逾23萬名成人研究，兩者治療失敗率相近（約3%）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Astegolimab for refractory COPD exacerbations</span>（合併分析, 2026）— 抗IL-33受體單株抗體降低年惡化率約15%，為首個在非高嗜酸性球表現型COPD證實有效之生物製劑。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Lower hormone dose contraceptive patch</span>（新產品, 預計2026年底美國上市）— 較現行劑量低之透皮避孕貼片，潛在利弊尚不明朗，仍限用BMI&lt;30病人。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 腸胃肝膽科 -->
+    <div class="specialty" id="wn-gi">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+          <h2>🍽️ 腸胃肝膽科動態 (Gastroenterology and Hepatology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">5 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/news-events/press-announcements/fda-approves-first-treatment-chronic-hepatitis-delta-virus-hdv-infection" target="_blank">Bulevirtide (Hepcludex)</a>（FDA approval, 2026）— B型/D型肝炎病毒感染治療新藥，核准8.5mg皮下注射每日一次。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2515131" target="_blank">Bepirovirsen for chronic hepatitis B infection</a>（NEJM, 2026）— 反義寡核苷酸使19-20%病人達功能性治癒（對照0%），需監測肝功能、血小板。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Updated AASLD chronic hepatitis B guideline</span>（Hepatology, 2026）— 新增建議對高風險免疫耐受期病人及早給予抗病毒治療。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Stem cell therapy for Crohn perianal fistula（negative trial）</span>（Gastroenterology, 2026）— Darvadstrocel於24週併合緩解率未優於安慰劑。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">AGA practice update: refractory constipation</span>（Clin Gastroenterol Hepatol, 2026）— 強調先排除次發病因，依序藥物治療，手術僅限特定病人。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 血液科 -->
+    <div class="specialty" id="wn-heme">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s7-violet)"></span>
+          <h2>🩹 血液科動態 (Hematology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">10 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Tazemetostat withdrawn from market（safety）</span>（廠商公告, 2026）— 因增加續發性血液腫瘤風險而自主下市。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2514663" target="_blank">Teclistamab ± daratumumab for relapsed myeloma</a>（NEJM, 2026）— 雙特異性抗體較三藥療法顯著延長無惡化及整體存活，已成優先選項。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)01088-3/abstract" target="_blank">Mezigdomide for relapsed myeloma (SUCCESSOR-2)</a>（The Lancet, 2026）— 併carfilzomib/dexamethasone將無惡化存活期由8.3延長至18個月，尚未上市。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lanonc/article/PIIS1470-2045(25)00653-9/fulltext" target="_blank">Cilta-cel overall survival benefit (CARTITUDE-4 update)</a>（Lancet Oncol, 2026）— 30個月整體存活率76% vs 64%（化療組）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2600157" target="_blank">Shortened lenalidomide maintenance in standard-risk myeloma</a>（NEJM, 2026）— 兩年固定療程與無限期維持存活相近但毒性較低，建議改為兩年療程。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://ashpublications.org/blood/article/doi/10.1182/blood.2025031806/567279/Ferric-Carboxymaltose-Increases-Fracture-Risk-in" target="_blank">Ferric carboxymaltose increases fracture risk</a>（Blood, 2026）— 回溯性世代分析顯示缺鐵性貧血病人使用FCM骨折風險較ferric derisomaltose高，逾2萬人資料庫，建議非孕婦優先考慮其他劑型。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/abs/10.1056/NEJMoa2517384" target="_blank">Mim8 (denecimig) for hemophilia A</a>（NEJM, 2026）— 新型雙特異性抗體顯著降低年出血率。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2513880" target="_blank">Asundexian for secondary stroke prevention (OCEAN-STROKE)</a>（NEJM, 2026）— 降低再發缺血性中風(6.2% vs 8.4%)且不增出血。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2510703" target="_blank">Bleeding risk with apixaban vs rivaroxaban in acute VTE</a>（COBRRA trial, NEJM 2026）— apixaban臨床相關出血顯著較低(3.3% vs 7.1%)，VTE復發率相當。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2603649" target="_blank">Aspirin for VTE prophylaxis after hip/knee arthroplasty</a>（NEJM, 2026）— 低風險病人單用aspirin取代DOAC/LMWH。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 住院醫學科 -->
+    <div class="specialty" id="wn-hospmed">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s1-blue)"></span>
+          <h2>🏥 住院醫學科動態 (Hospital Medicine)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">4 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2506905" target="_blank">Cefazolin/benzylpenicillin for S. aureus bacteremia (SNAP trials)</a>（NEJM/Lancet, 2026）— cefazolin／benzylpenicillin不劣於抗葡萄球菌penicillin，且AKI發生率更低；cefazolin治MSSA腎損傷較少，benzylpenicillin治PSSA試驗因效果較佳提前終止。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Empiric antibiotics for CAP with viral pathogen identified</span>（Clin Infect Dis, 2026）— IDSA支持低度細菌感染疑慮時可暫緩抗生素。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Updated Surviving Sepsis Campaign guidelines</span>（Crit Care Med, 2026）— MAP目標放寬至60-70mmHg，避免過度輸液及不必要經驗性抗黴菌治療。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lanogw/article/PIIS3050-5038(25)00211-0/fulltext" target="_blank">Acetaminophen safety in pregnancy (meta-analysis)</a>（Lancet Obstet Gynaecol Womens Health, 2026）— 與ASD/ADHD無關聯。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 感染科 -->
+    <div class="specialty" id="wn-id">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s2-orange)"></span>
+          <h2>🦠 感染科動態 (Infectious Diseases)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">10 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00596-9/abstract" target="_blank">Cefepime-nacubactam / aztreonam-nacubactam for complicated UTI (Integral-1)</a>（The Lancet, 2026）— 新型beta-lactamase抑制劑治癒率均優於imipenem-cilastatin。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Fosfomycin vs nitrofurantoin for acute simple cystitis</span>（RCT, 2026）— 單劑fosfomycin治癒率低於5天nitrofurantoin療程(59% vs 74%)，支持優先選用nitrofurantoin。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2847972" target="_blank">Amoxicillin vs amoxicillin-clavulanate for sinusitis</a>（JAMA, 2026）— 治療失敗率相近，可互為選項。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/article-abstract/2847582" target="_blank">No benefit of intrawound tobramycin (TOBRA trial)</a>（JAMA, 2026）— 未降低感染率，開放性骨折反增感染。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(25)01945-2/abstract" target="_blank">Doravirine-islatravir HIV switch therapy</a>（The Lancet, 2025-26）— FDA核准之轉換治療維持病毒抑制效果。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2508228" target="_blank">Cabotegravir-rilpivirine for adherence concerns</a>（NEJM, 2026）— 病毒再檢出率明顯較低(23% vs 41%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2509306" target="_blank">Ensitrelvir for Covid-19 postexposure prophylaxis</a>（SCORPIO-PEP trial, NEJM 2026）— 建議高風險老人（≥65歲、共病）暴露後72小時內使用，可降低約2/3症狀性感染風險。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Butantan-dengue vaccine suspended（safety）</span>（BMJ, 2026）— 兩例死亡及42例嚴重不良事件致巴西暫停施打（未查得可驗證之bmj.com直連）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2516491" target="_blank">mRNA-1010 influenza vaccine efficacy</a>（NEJM, 2026）— 較傳統疫苗降低確診流感樣疾病，B型病毒株未達非劣性。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2506495" target="_blank">Tecovirimat shows no benefit for clade 2 mpox (STOMP)</a>（NEJM, 2026）— 病灶癒合、疼痛、病毒清除均未優於安慰劑。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 神經科 -->
+    <div class="specialty" id="wn-neuro">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s5-magenta)"></span>
+          <h2>🧠 神經科動態 (Neurology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">7 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2515043" target="_blank">Triple-pill antihypertensive after intracerebral hemorrhage</a>（NEJM, 2026）— 降壓更佳並降低中風再發率(4.6% vs 7.4%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2513880" target="_blank">Asundexian for secondary stroke prevention (OCEAN-STROKE)</a>（NEJM, 2026）— 降低再發缺血性中風(6.2% vs 8.4%)且不增出血。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Extended-window tenecteplase (TRACE-5/OPTION)</span>（Lancet/JAMA, 2026）— 兩試驗均顯示延長時間窗溶栓可改善預後，惟出血風險略增。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">AHA/ASA acute ischemic stroke guideline update</span>（Stroke, 2026）— 納入行動中風單位、擴大溶栓/取栓適應症等新建議。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00459-9/fulltext" target="_blank">Oral semaglutide in early-stage symptomatic Alzheimer's disease (EVOKE/EVOKE+)</a>（The Lancet, 2026）— amyloid確診早期AD病人，semaglutide 14mg未能減緩臨床進展（主要終點未達標）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-warning-about-vitamin-b6-deficiency-and-associated-seizures-drug-products-containing" target="_blank">Vitamin B6 deficiency and seizures with carbidopa-levodopa</a>（FDA Drug Safety Communication, 2026）— FDA要求新增警語：高劑量carbidopa-levodopa（carbidopa ≥1000mg/day）可能導致B6缺乏及癲癇，建議監測B6濃度。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Fosphenytoin for acute trigeminal neuralgia</span>（Neurology, 2026）— 兩小時內疼痛緩解顯著優於安慰劑。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 婦產科 -->
+    <div class="specialty" id="wn-obgyn">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s6-green)"></span>
+          <h2>🤰 婦產科動態 (Obstetrics and Gynecology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">8 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">COVID-19 vaccination timing during pregnancy</span>（Pediatrics, 2026）— 孕期任何時間接種皆降低嬰兒感染/住院風險，孕前接種則無保護力。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2840675" target="_blank">Automated insulin delivery during pregnancy in T1D (CIRCUIT trial)</a>（JAMA, 2025）— 91名孕婦試驗，Control-IQ+自動給藥系統增加妊娠特定目標範圍內時間並減少低血糖時間。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Expanded PrEP options for HIV via vaginal sex</span>（DHHS guideline, 2026）— 新增長效注射cabotegravir及lenacapavir為經陰道暴露（含孕婦）PrEP選項。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jamainternalmedicine/fullarticle/2846277" target="_blank">Subcutaneous buprenorphine for pregnant OUD patients</a>（JAMA Intern Med, 2026）— 每週皮下注射戒斷率高於每日舌下含錠(83% vs 73%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lanogw/article/PIIS3050-5038(25)00211-0/fulltext" target="_blank">Acetaminophen safety in pregnancy (meta-analysis)</a>（Lancet Obstet Gynaecol Womens Health, 2026）— 與ASD/ADHD無關聯。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Lower hormone dose contraceptive patch</span>（新產品, 預計2026年底美國上市）— 較現行劑量低之透皮避孕貼片，潛在利弊尚不明朗，仍限用BMI&lt;30病人。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00918-9/fulltext" target="_blank">HPV vaccination and cervical cancer mortality</a>（The Lancet, 2026）— 高覆蓋率世代20-24歲子宮頸癌死亡人數為零（推估原應23例）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">In utero benzodiazepine exposure and psychiatric risk</span>（BMJ, 2026）— 校正干擾因子後與子代精神疾病無關聯（未查得可驗證之bmj.com直連）。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 腫瘤科 -->
+    <div class="specialty" id="wn-onc">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s7-violet)"></span>
+          <h2>🎗️ 腫瘤科動態 (Oncology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">10 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Tazemetostat (Tazverik) voluntarily withdrawn from market</span>（廠商公告, 2026）— 因併用lenalidomide/rituximab時毒性增加（含續發性血液惡性腫瘤）而自願撤出。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2511882" target="_blank">Romiplostim for chemotherapy-induced thrombocytopenia</a>（NEJM, 2026）— 腸胃道腫瘤病人中，可顯著提高準時足量完成化療比例(84% vs 36%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2505783" target="_blank">Daraxonrasib for metastatic pancreatic adenocarcinoma</a>（NEJM, 2026）— 新型RAS(ON)抑制劑相較化療顯著延長總存活期(13 vs 7個月)並降低毒性。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2511885" target="_blank">Adjuvant atezolizumab for ctDNA-positive high-risk bladder cancer (IMvigor011)</a>（NEJM, 2025）— 膀胱根除術後ctDNA陽性病人，輔助atezolizumab延長無疾病存活期及總存活期。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2601486" target="_blank">Perioperative enfortumab vedotin + pembrolizumab for muscle-invasive bladder cancer</a>（NEJM, 2026）— 兩年無事件存活率(79% vs 66%)及總存活率(87% vs 81%)優於標準化療，FDA已核准。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2518245" target="_blank">Adjuvant belzutifan + pembrolizumab for resected clear cell RCC (LITESPARK-022)</a>（NEJM, 2026）— 改善兩年無疾病存活率(81% vs 75%)但毒性增加，總存活率相近。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00462-9/fulltext" target="_blank">Relacorilant + nab-paclitaxel in platinum-resistant ovarian cancer (ROSELLA)</a>（The Lancet, 2026）— 顯著延長無惡化及總存活期，FDA已核准。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Gedatolisib + fulvestrant (±palbociclib) in HR+/HER2- advanced breast cancer</span>（J Clin Oncol, 2026）— FDA核准併用治療CDK4/6i/AI治療後惡化之PIK3CA野生型乳癌。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2505725" target="_blank">Vepdegestrant in ESR1-mutated advanced breast cancer (VERITAC-2)</a>（NEJM, 2026）— 口服PROTAC雌激素受體降解劑，相較fulvestrant顯著延長無惡化存活期。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2511218" target="_blank">Palbociclib maintenance for HR+/HER2+ advanced breast cancer</a>（NEJM, 2026）— 加入palbociclib延長無惡化存活期(44 vs 29個月)，中性球/白血球低下增加。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 安寧緩和醫療 -->
+    <div class="specialty" id="wn-palliative">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+          <h2>🕊️ 安寧緩和醫療動態 (Palliative Care)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">0 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <div class="empty-card">這次掃描到的唯一項目（安寧緩和醫療由肝病專科醫師提供之照護模式研究）與藥物治療無直接相關，依你的要求已省略。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 病人衛教 -->
+    <div class="specialty" id="wn-patiented">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s4-yellow)"></span>
+          <h2>📖 病人衛教動態 (Patient Education)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">3 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">CAR-T cell therapy — new patient education topic</span>（2026）— 新增衛教主題說明CAR-T適應症、準備及副作用。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2506765" target="_blank">Single-dose HPV vaccine schedule</a>（NEJM, 2025）— 證據支持9-20歲免疫功能正常者可採單劑或雙劑HPV疫苗接種。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Loss of muscle mass with GLP-1-based agents</span>（Ann Intern Med, 2026）— 35項研究系統性回顧，GLP-1類藥物減重中近三成來自肌肉量下降。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 小兒科 -->
+    <div class="specialty" id="wn-peds">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s5-magenta)"></span>
+          <h2>🧸 小兒科動態 (Pediatrics)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">9 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Teplizumab to preserve insulin production in stage 3 T1D</span>（FDA label update, 2026）— 抗CD3單株抗體teplizumab獲加速核准，延緩臨床期T1D病童內生胰島素分泌下降。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">MMR vaccine not associated with autism（250萬名美國兒童）</span>（Pediatr Infect Dis J, 2026）— 大型世代研究再次確認MMR疫苗接種與自閉症無關聯。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Nirmatrelvir-ritonavir in children ≥6 years with mild-moderate COVID-19</span>（NEJM, 2026）— 支持在高風險兒童族群中使用（建議以UpToDate原文確認確切試驗編號後引用）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Dolutegravir-based ART preferred for high-risk infants born to mothers with HIV</span>（DHHS guideline, 2026）— dolutegravir+lamivudine+zidovudine成為足月高風險新生兒優先「推定治療」處方。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Mavacamten for obstructive HCM in adolescents (SCOUT-HCM)</span>（NEJM, 2026）— 28週試驗降低靜息左心室流出道壓力梯度，NYHA功能分級改善比例更高。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Burosumab for infants (4.5-12 months) with X-linked hypophosphatemia</span>（Lancet Diabetes Endocrinol, 2026）— 早期使用改善佝僂病生化與臨床指標（未查得可驗證之thelancet.com直連）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Stability of epinephrine nasal spray vs autoinjector at temperature extremes</span>（J Allergy Clin Immunol, 2026）— 鼻噴劑在極端高溫及室溫長期存放仍維持效價，優於自動注射器。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Current causes of death among US children/adolescents incl. fentanyl poisoning</span>（NEJM, 2026）— CDC監測資料顯示兒少中毒致死率上升，2023年致死性藥物過量近八成涉及fentanyl。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-warning-about-vitamin-b6-deficiency-and-associated-seizures-drug-products-containing" target="_blank">Vitamin B6 deficiency and seizures with carbidopa-levodopa</a>（FDA Drug Safety Communication, 2026）— 高劑量carbidopa-levodopa（carbidopa ≥1000mg/day）可能導致B6缺乏及癲癇，建議監測B6濃度，兒童巴金森病相關用藥同樣適用。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 基層醫療科 -->
+    <div class="specialty" id="wn-primarycare">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s2-orange)"></span>
+          <h2>🩺 基層醫療科動態 (Primary Care)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">10 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/abs/10.1056/NEJMoa2514428" target="_blank">Evolocumab reduces CV events/mortality in high-risk diabetes without known ASCVD (VESALIUS-CV)</a>（NEJM, 2026）— 五年追蹤降低全因死亡率(7.8% vs 10.1%)及MACE複合終點，LDL-C中位數降至52 mg/dL。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2600283" target="_blank">Intensive LDL-C target &lt;55 mg/dL for secondary prevention (EZ-PAVE)</a>（NEJM, 2026）— 較目標&lt;70mg/dL降低主要心血管不良事件風險，支持更積極降血脂目標。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.ahajournals.org/doi/10.1161/CIR.0000000000001423" target="_blank">2026 ACC/AHA guideline for the management of dyslipidemia</a>（Circulation, 2026）— 新版血脂治療指引，改採PREVENT風險計算機取代舊版pooled cohort equations。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Fosfomycin vs nitrofurantoin for acute simple cystitis</span>（RCT, 2026）— 單劑fosfomycin治癒率低於5天nitrofurantoin療程(59% vs 74%)，支持優先選用nitrofurantoin。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Expanded PrEP options for HIV via vaginal sex</span>（DHHS guideline, 2026）— 新增長效注射cabotegravir及lenacapavir為經陰道暴露（含孕婦）PrEP選項。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00459-9/fulltext" target="_blank">Oral semaglutide in early-stage symptomatic Alzheimer's disease (EVOKE/EVOKE+)</a>（The Lancet, 2026）— amyloid確診早期AD病人，semaglutide 14mg未能減緩臨床進展（主要終點未達標）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00747-6/abstract" target="_blank">OPTIMA-AF: 1-month vs 12-month dual antithrombotic therapy after PCI in atrial fibrillation</a>（The Lancet, 2026）— AF合併PCI病人，1個月組出血風險顯著較低(HR 0.50)、死亡/栓塞事件相近。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Discontinuation of GLP-1 therapy and cardiovascular risk</span>（BMJ Med, 2026）— 持續使用GLP-1藥物三年心血管事件風險降低，但停藥/中斷≥1.5年者風險回升。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lancet/article/PIIS0140-6736(26)00656-2/abstract" target="_blank">Reduced tirzepatide maintenance dosing and weight regain (SURMOUNT-MAINTAIN)</a>（The Lancet, 2026）— 維持最大耐受劑量者52週體重減少22%，降至5mg者僅17%。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2511774" target="_blank">Orforglipron for obesity</a>（NEJM/Lancet, 2025-26）— 口服小分子GLP-1藥物獲FDA核准用於肥胖/過重成人，為第二個口服GLP-1減重藥。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 精神科 -->
+    <div class="specialty" id="wn-psych">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s6-green)"></span>
+          <h2>🧩 精神科動態 (Psychiatry)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">7 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jamapsychiatry/fullarticle/2846834" target="_blank">Mebufotenin (GH001) psychedelic for treatment-resistant depression</a>（JAMA Psychiatry, 2026）— 單劑量吸入劑緩解率高於安慰劑，但仍屬試驗性治療。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/article-abstract/2845910" target="_blank">Decision-support tool to personalize antidepressant selection</a>（JAMA, 2026）— 使用線上臨床決策輔助工具可降低因任何原因或副作用而停藥的比例。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">In utero benzodiazepine/Z-hypnotic exposure not linked to offspring psychiatric disorders</span>（BMJ, 2026）— 校正干擾因子後與子代精神疾病無關聯（未查得可驗證之bmj.com直連）。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jamapsychiatry/fullarticle/2839607" target="_blank">Antipsychotic dose reduction/discontinuation after first-episode psychosis remission</a>（JAMA Psychiatry, 2026）— 一年內減量/停藥組復發率較高，但四年時整體功能反優於維持治療組。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Mirtazapine for methamphetamine use disorder</span>（JAMA Psychiatry, 2026）— 12週mirtazapine 30mg/日可降低自述使用天數，但嗜睡與體重增加較常見。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jamainternalmedicine/fullarticle/2846277" target="_blank">Subcutaneous buprenorphine for pregnant OUD patients</a>（JAMA Intern Med, 2026）— 每週皮下注射戒斷率高於每日舌下含錠(83% vs 73%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">US opioid overdose deaths declined 33%（2023→2024）</span>（CDC NCHS Data Brief, 2026）— 鴉片類藥物過量致死率從24降至16/10萬人，主由fentanyl相關死亡下降驅動。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 風濕免疫科 -->
+    <div class="specialty" id="wn-rheum">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s1-blue)"></span>
+          <h2>🦴 風濕免疫科動態 (Rheumatology)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">11 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">JAK抑制劑相關低血糖（糖尿病病人）</span>（FDA label revision, 2026）— FDA新增JAK抑制劑（tofacitinib/baricitinib/upadacitinib）於糖尿病病人可能誘發低血糖之標籤警語，建議加強血糖監測衛教。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Deucravacitinib獲FDA核准治療乾癬性關節炎</span>（FDA prescribing information, 2026）— 兩項逾1000名病人試驗顯示第16週疾病活動度改善顯著優於安慰劑。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2516150" target="_blank">Obinutuzumab for active systemic lupus erythematosus</a>（NEJM, 2026）— 303名無腎炎之活動性SLE病人，52週BICLA反應、類固醇減量及復發時間皆優於安慰劑。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2601337" target="_blank">Obexelimab for IgG4-related disease</a>（NEJM, 2026）— 194名活動性IgG4RD病人，相較安慰劑52週顯著降低疾病復發風險(26.8% vs 54.6%)。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2602567" target="_blank">Secukinumab for polymyalgia rheumatica</a>（NEJM, 2026）— 381名復發PMR病人，持續緩解率顯著高於安慰劑，並降低累積類固醇劑量。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">EULAR類風濕性關節炎治療指引更新</span>（Ann Rheum Dis, 2026）— 強調及早使用DMARD達成持續緩解，methotrexate仍為一線首選。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">發炎性關節炎病人圍術期DMARD管理</span>（Cochrane Database Syst Rev, 2026）— 圍術期停用csDMARD使8個月復發率上升卻未降低感染率，支持持續用藥。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">TNF抑制劑抗藥RA之後續治療選擇</span>（Ann Rheum Dis, 2026）— 轉換upadacitinib反應率優於adalimumab輪替，支持換用不同機轉藥物。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.thelancet.com/journals/lanrhe/article/PIIS2665-9913(26)00007-X/abstract" target="_blank">Biologics vs conventional therapy in early RA (NORD-STAR, 48-week)</a>（Lancet Rheumatol, 2026）— certolizumab或abatacept併methotrexate於病人自述結果改善優於傳統DMARD，但絕對差異小。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.fda.gov/drugs/drug-safety-communications/fda-identifies-cases-serious-liver-injury-patients-taking-tavneos-avacopan-severe-active-anti" target="_blank">Hepatotoxicity with avacopan</a>（FDA Drug Safety Communication, 2026）— FDA發現多起服用avacopan（Tavneos）病人發生嚴重肝損傷（含死亡案例），日本病人通報比例偏高，建議治療首月密切監測肝功能。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Methotrexate用於風濕性多肌痛(PMR)</span>（2026）— 高劑量methotrexate併類固醇減量之52週無類固醇緩解率顯著優於單純減量。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 睡眠醫學科 -->
+    <div class="specialty" id="wn-sleep">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+          <h2>😴 睡眠醫學科動態 (Sleep Medicine)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">0 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <div class="empty-card">這次睡眠醫學科掃描到的項目（OSA盛行率、午睡與死亡率、智慧型手機與睡眠）皆與藥物治療無直接相關，依你的要求已省略。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 外科 -->
+    <div class="specialty" id="wn-surgery">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s4-yellow)"></span>
+          <h2>🔪 外科動態 (Surgery)</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">6 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2849321" target="_blank">Tetrasodium EDTA CVC locking solution</a>（JAMA, 2026）— 1468名ICU病人試驗，4%四鈉EDTA鎖管液降低導管阻塞/溶栓/血流感染複合結局。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">Updated Surviving Sepsis Campaign guidelines</span>（Crit Care Med, 2026）— MAP目標60-70mmHg範圍具實用性。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://www.nejm.org/doi/full/10.1056/NEJMoa2510703" target="_blank">Bleeding risk with apixaban vs rivaroxaban in acute VTE</a>（COBRRA trial, NEJM 2026）— apixaban臨床相關出血顯著較低(3.3% vs 7.1%)，VTE復發率相當。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">GLP-1 receptor agonists and venous leg ulcer healing</span>（Ann Vasc Surg, 2026）— 逾76,000名病人傾向分數配對研究，GLP-1RA使用滿一年者未癒合傷口、感染、住院率皆較低。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><a href="https://jamanetwork.com/journals/jama/fullarticle/2850392" target="_blank">High-dose IV vitamin C in severe burns (VICTORY trial)</a>（JAMA, 2026）— 238名嚴重燒傷成人試驗因期中分析顯示維生素C組28天死亡率較高而提前終止。</li>
+            <li><button class="wn-icon-btn wn-hide-item" data-state="active" title="隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）">🚫</button><span class="no-link">PCSK9抑制劑可能減少動脈瘤形成/惡化</span>（Circulation, 2026）— FOURIER/FOURIER-OLE事後分析顯示evolocumab組動脈瘤相關事件顯著較少。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- 已隱藏 -->
+    <div class="specialty" id="wn-hidden">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--text-muted)"></span>
+          <h2>📦 已隱藏</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">0 篇</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="sub-group">
+          <ul id="wn-hidden-list"></ul>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <!-- ============ /TAB 2 ============ -->
+
+  <!-- ============ TAB 3: 知識庫總覽（2026-08-17改版：依藥物/主題分類，卡片顯示結構化重點，取代原本依科別的純清單） ============ -->
+  <div class="tab-panel" id="tab-library">
+
+    <!-- SGLT2 抑制劑 -->
+    <div class="specialty" id="kb-sglt2">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s1-blue)"></span>
+          <h2>💊 SGLT2 抑制劑</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">3 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/38c88f979b3d81ebb8f3f65036455ee5" target="_blank">SGLT2 抑制劑 vs DPP4 抑制劑：第2型糖尿病之療效比較</a>
+            <span class="kb-evidence-badge midhigh">中至高</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>第2型糖尿病成人患者</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>SGLT2i在心血管保護、腎臟保護、體重、血壓上明顯優於DPP4i；血糖控制能力兩者相當</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>CV高風險/心衰竭/CKD病人首選SGLT2i；低風險、安全性優先者DPP4i仍為合理選擇</span></div>
+          </div>
+        </div>
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/3aa88f979b3d817bac36f3c927516e59" target="_blank">SGLT2抑制劑 vs DPP-4抑制劑於糖尿病合併心血管疾病之血糖控制</a>
+            <span class="kb-evidence-badge mid">中</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>T2DM合併心血管疾病病史成人</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>一般T2DM頭對頭RCT顯示SGLT2i血糖控制略優（HbA1c多降0.2–0.5%），CVD族群為跨族群推論、非病人層級直接比較</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>此族群優先用SGLT2i主要立基於心血管/腎臟保護實證，而非血糖控制優勢</span></div>
+          </div>
+        </div>
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/3b588f979b3d816a8740fc5153d3fd39" target="_blank">BPH病人因UTI住院，是否需永久停用dapagliflozin？利弊權衡</a>
+            <span class="kb-evidence-badge midhigh">中至高</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>BPH病人、因UTI住院、現用dapagliflozin</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>一次UTI不構成永久停藥理由；停藥反而提高心血管與腎臟風險（各HR 1.35）且不減少復發UTI</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>急性期暫停→控制感染、處理BPH排尿障礙→重啟；僅反覆複雜UTI/Fournier's才考慮永停或換類</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PE／VTE 抗凝與抗栓治療 -->
+    <div class="specialty" id="kb-pe-vte">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s2-orange)"></span>
+          <h2>🩸 PE／VTE 抗凝與抗栓治療</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">3 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/3b488f979b3d8167881fe0d6faeb7eff" target="_blank">高血栓風險（近期AMI+PE）合併嚴重血尿之抗栓再啟動策略</a>
+            <span class="kb-evidence-badge midhigh">中至高</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>近期AMI已PCI＋近期PE雙重高血栓風險，apixaban+aspirin後兩週發生需輸血之嚴重血尿</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>止血穩定、出血源可控後，主流證據支持約7–14天重啟；去aspirin、以apixaban+單一P2Y12為骨架</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>近期PE抗凝屬強制不可長停，抗凝空窗期可用暫時性IVC filter橋接；全程心臟科/血液科/泌尿科共同決策</span></div>
+          </div>
+        </div>
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/3b588f979b3d8181b21ee9fef9df20ce" target="_blank">PE需長期抗凝病人合併PCI之DAPT/三重療法與療程</a>
+            <span class="kb-evidence-badge midhigh">中-高</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>PE需長期口服抗凝之病人，合併接受PCI置放支架</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>住院期（≤1週）三重療法後改雙重療法（OAC+Clopidogrel）；新增OPTIMA-AF trial顯示最快1個月即可考慮降階為OAC單獨使用，非劣於12個月且出血較低</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>高缺血風險者仍可延長雙重療法至12個月；出血風險較高者應優先及早降階。另含「血尿時停用Apixaban改Clopidogrel+Aspirin」延伸情境討論（已併入本篇）</span></div>
+          </div>
+          <div class="kb-update-note">🔄 最後更新 2026-08-16：新增OPTIMA-AF trial證據，雙重療法持續時間改為視個別缺血/出血風險而定（原為固定12個月）</div>
+        </div>
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/3b588f979b3d81d6b89dc341b6a8cc0d" target="_blank">PE病人DOAC治療應持續多久</a>
+            <span class="kb-evidence-badge high">高</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>急性/新診斷PE成人病人（不分provoked/unprovoked）</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>所有病人先接受3–6個月初始治療；重大可逆暫時性因子引起者初始期後可停藥，其餘進延伸期抗凝</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>延伸期3個月後可改為降劑量DOAC（Apixaban 2.5mg BID或Rivaroxaban 10mg QD）；3個月時應回診重新評估風險效益比</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 同類藥物重複／併用評估 -->
+    <div class="specialty" id="kb-dup">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s6-green)"></span>
+          <h2>🔁 同類藥物重複／併用評估</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">2 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/39388f979b3d8111b77adcc99b4eb669" target="_blank">Bisoprolol 併用 Nebivolol 之效益評估：無證據支持的雙重 β1-blocker 療法</a>
+            <span class="kb-evidence-badge mech">藥理推論</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>正接受β-blocker治療之心衰竭/缺血性心臟病/高血壓患者</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>查無直接文獻支持或反對此併用；兩藥皆為高選擇性β1拮抗劑，機轉高度重疊</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>不建議常規併用；血壓/心跳控制不足應優化單一藥物劑量或改用不同機轉藥物</span></div>
+          </div>
+        </div>
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/39388f979b3d8168bf8af10302f46e19" target="_blank">Nifedipine 30mg 併用 Amlodipine 5mg 之效益</a>
+            <span class="kb-evidence-badge mech">藥理推論</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>一般成人高血壓病人</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>兩者同為DHP-CCB、機轉完全重疊，併用不具加成降壓效益，反增周邊水腫、心搏過速風險</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>不建議此組合；血壓控制不佳應優先調高單一DHP-CCB劑量，或改加不同機轉藥物</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 老年多重用藥評估工具 -->
+    <div class="specialty" id="kb-geri">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s5-magenta)"></span>
+          <h2>👵 老年多重用藥評估工具</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/38c88f979b3d81889e55d35398592ed1" target="_blank">STOPPFrail vs STOPP：嚴重衰弱住院老人不適當用藥比較研究</a>
+            <span class="kb-evidence-badge mid">中</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>嚴重衰弱（CFS≥7）住院老人，n=188（台灣醫學中心）</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>STOPPFrail測得不適當用藥（PIM）盛行率高於STOPP（81.9% vs 71.8%），但兩工具一致性極低（kappa=0.101）</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>兩工具測量面向不同（STOPPFrail看無效預防性用藥、STOPP看安全性風險），應互補使用而非擇一</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ketosteril -->
+    <div class="specialty" id="kb-ketosteril">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s3-aqua)"></span>
+          <h2>🧪 Ketosteril 於維持性透析病人</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/38c88f979b3d81d09d74cba5b6981bff" target="_blank">Ketosteril 於維持性透析病人之效益：系統性文獻評讀</a>
+            <span class="kb-evidence-badge mid">中（陰性RCT）</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>維持性透析病人（HD或PD），非CKD保守治療</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>最佳直接RCT（雙盲、n=153）顯示殘餘腎功能、Kt/v、白蛋白、QoL等指標均無統計顯著差異</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>目前證據不足以支持常規使用（off-label）；個別化使用仍可討論，但須明確告知缺乏高品質RCT支持</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 葉黃素 -->
+    <div class="specialty" id="kb-lutein">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s4-yellow)"></span>
+          <h2>🥦 葉黃素於高度近視合併3C使用者</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/38e88f979b3d818db191f6598b61f399" target="_blank">葉黃素於高度近視合併重度3C使用者之眼部保護效益</a>
+            <span class="kb-evidence-badge low">低至中</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>高度近視（眼軸≥26mm或近視≥600度）合併重度3C使用者（螢幕≥6小時/天）</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>可能提升黃斑色素密度（MPOD，眼軸&lt;28.25mm效果較佳）、改善客觀乾眼指標；主觀疲勞與近視進展證據不足</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>可考慮個別化補充，但MPOD僅為替代性指標，不能取代護眼行為與定期眼科追蹤</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Amiodarone -->
+    <div class="specialty" id="kb-amio">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s7-violet)"></span>
+          <h2>❤️ IV Amiodarone 急性肝毒性</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/39e88f979b3d812fae95dc325c64eca9" target="_blank">IV Amiodarone 引發急性肝毒性（ALT/AST 於 48 小時內大幅上升）</a>
+            <span class="kb-evidence-badge mid">中</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>使用IV amiodarone之病人（用藥前肝功能正常，多為ICU/急重症族群）</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>ALT/AST可於用藥後1–2天內上升10–200倍，多數在停用IV劑型後數日內快速回復</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>先排除缺血性肝炎等其他病因，依上升幅度決定是否暫停IV劑型；口服劑型再挑戰通常可安全耐受，未必需永久停用整個藥物類別</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tranexamic Acid -->
+    <div class="specialty" id="kb-txa">
+      <div class="specialty-head">
+        <div class="left">
+          <span class="dept-dot" style="background:var(--s8-teal)"></span>
+          <h2>🩹 Tranexamic Acid 於顱內/消化道出血</h2>
+        </div>
+        <div class="right">
+          <span class="count-badge">1 篇筆記</span>
+          <span class="chevron">▶</span>
+        </div>
+      </div>
+      <div class="specialty-body">
+        <div class="kb-card">
+          <div class="kb-card-head">
+            <a class="kb-title" href="https://app.notion.com/p/3aa88f979b3d81bf8846eaa28310f6c2" target="_blank">Tranexamic acid 於顱內出血（ICH／aSAH）與食道靜脈曲張出血之角色</a>
+            <span class="kb-evidence-badge high">高</span>
+          </div>
+          <div class="kb-rows">
+            <div class="kb-row"><span class="kb-label">族群</span><span>成人自發性ICH、動脈瘤性蛛網膜下腔出血(aSAH)、急性消化道/食道靜脈曲張出血</span></div>
+            <div class="kb-row"><span class="kb-label">重點結果</span><span>三個大型RCT於各自情境主要臨床終點均為陰性；GI/靜脈曲張出血情境更顯著增加VTE與癲癇風險</span></div>
+            <div class="kb-row"><span class="kb-label">臨床意義</span><span>三情境均不建議常規使用（Baveno VII對AVB為Grade A.1明確不建議）；TXA的明確適應症是創傷性出血與產後出血，且需及早給藥</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+  <!-- ============ /TAB 3 ============ -->
+
+  <footer>
+    <div><b>方法說明：</b>本頁彙整 UpToDate What's New＋NEJM＋The Lancet＋JAMA＋BMJ 的最新藥物相關文獻，依專科分類整理。所有標題連結都已個別查證過真實存在；找不到可查證連結的項目會省略連結、只留文字說明。實際能看到多少全文內容視你的訂閱/機構權限而定。<br>🚫 每篇文獻旁的「隱藏」按鈕可以把該篇移到最下方「📦 已隱藏」區塊，方便你把看過／不相關的項目移開視線；已隱藏的項目可以隨時按「取消隱藏」移回原本的專科分類。<br>可拖曳科別優先順序調整<br>🆕本次掃描新增</div>
+    <div style="margin-top:6px;">📁 資料來源：<a href="https://app.notion.com/p/b63c7f573ef74e66a02940368f8cf5d7" target="_blank">筆記總覽（同時也是你的筆記更新目錄，新增了「最後更新日期」「最新更新結論」欄位）</a></div>
+    <div style="margin-top:6px;">🔄 更新方式：約每月手動觸發一次——在對話中跟我說「更新UpToDate儀表板」即可；每日提醒清單（daily-checklist）會顯示距離上次更新幾天。「筆記更新」分頁按「🚫略過」只是把那一篇從這次畫面上隱藏（純瀏覽器端動作，不通知我、也不會被記住），方便你邊看邊清掉不想要的；沒按略過的項目會一直留在頁面上。「What's New」分頁的🚫隱藏功能規則不同，見上方「方法說明」。標題前有<span class="wn-new-badge" style="top:0;">🆕</span>徽章代表這篇是「跟上一次你收到的儀表板版本比對後」新出現的項目（純粹比對這個檔案本身，不會另外記錄你看過什麼）；沒有徽章代表上一版就已經出現過。「📚知識庫總覽」分頁不用做任何動作，依藥物/主題分組列出每篇文獻評讀筆記的族群、重點結果、臨床意義，點標題直接連到Notion筆記；有結論異動的筆記會標示最後更新日期與異動重點。</div>
+  </footer>
+
+</div>
+</div>
 
 <script>
-const LAST_UPDATED = "2026-07-05 12:30";
-
-// ---- Data ----
-// type: research | guideline | drugsafety | news
-// cat: array of category keys matching TABS below
-// 篩選規則：只保留標題明確提及具體藥物、藥物分類、疫苗，或指引本身以藥物治療為核心（如降血脂/抗凝/糖尿病藥物管理）的文章
-const ARTICLES = [
-  // ===== 全部 / 綜合期刊 =====
-  {title:"WHO Announces First Malaria Drug for Infants and New Rapid Diagnostic Tests", journal:"JAMA", date:"2026-06-09", type:"news", cat:["all","id"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849301", summary:"WHO 公布首款用於嬰兒的瘧疾治療藥物，並同步核准新型快速診斷工具，有助於改善嬰兒瘧疾的早期診斷與治療可近性。"},
-  {title:"Nonstatin Lipid-Lowering Therapies Surge but Statins Remain Dominant", journal:"JAMA", date:"2026-06-09", type:"news", cat:["all","cardio"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849298", summary:"近年非 statin 類降血脂藥物使用大幅成長，但 statin 類藥物仍是臨床處方主流，反映降血脂治療選擇日趨多元。"},
-  {title:"FDA Likely to Expand Access to Unapproved Peptides", journal:"JAMA", date:"2026-06-09", type:"news", cat:["all","pharmacy"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849295", summary:"FDA 可能放寬未核准胜肽類藥物的取得管道，藥師應留意相關法規變動對調劑與病人安全監測的影響。"},
-  {title:"Intravenous Tirofiban After Tenecteplase in Acute Ischemic Stroke", journal:"JAMA", date:"2026-06-09", type:"research", cat:["all","neuro","cardio"], link:"https://jamanetwork.com/journals/jama/fullarticle/2848809", summary:"探討急性缺血性腦中風病人於 tenecteplase 血栓溶解後併用靜脈注射 tirofiban 的療效與安全性，可能為溶栓後抗血小板治療策略提供新證據。"},
-  {title:"[177Lu]Lu-edotreotide versus Everolimus for Gastroenteropancreatic Neuroendocrine Tumours (COMPETE): Phase 3 RCT", journal:"Lancet", date:"2026-07-02", type:"research", cat:["all","onco"], link:"https://doi.org/10.1016/S0140-6736(26)00604-5", summary:"COMPETE 第三期試驗比較放射性核種治療 177Lu-edotreotide 與標靶藥物 everolimus 治療腸胰神經內分泌腫瘤的療效，有助於釐清兩種治療策略的優先順序。"},
-  {title:"Adverse Events After Same-Day COVID-19 and Influenza Vaccination vs Influenza Vaccination Alone: Target Trial Emulation", journal:"Ann Intern Med", date:"2026-06-30", type:"research", cat:["all","id"], link:"https://doi.org/10.7326/ANNALS-26-00217", summary:"以目標試驗模擬法比較同日接種 COVID-19 疫苗與流感疫苗、vs. 單獨接種流感疫苗的不良事件風險，可作為同時接種政策安全性的參考。"},
-  {title:"Leveraging Real-World Evidence for GLP-1 Therapies: NIDDK Workshop Synopsis", journal:"Ann Intern Med", date:"2026-06-30", type:"news", cat:["all","endo","pharmacy"], link:"https://doi.org/10.7326/ANNALS-25-05468", summary:"NIDDK 工作坊彙整真實世界證據於 GLP-1 藥物研究的應用現況與限制，提供未來研究設計與臨床決策的方向。"},
-  {title:"Weekly and Biweekly Bofanglutide vs Semaglutide in Chinese Patients With Type 2 Diabetes: Phase 2b RCT", journal:"Ann Intern Med", date:"2026-06-30", type:"research", cat:["all","endo"], link:"https://doi.org/10.7326/ANNALS-25-04623", summary:"第2b期試驗顯示新型 GLP-1 受體促效劑 bofanglutide（每週或雙週給藥）與 semaglutide 於第2型糖尿病病人中的療效比較，為後續第3期試驗鋪路。"},
-  {title:"Peptides: FDA Appointed Advisory Committee Criticised for Conflicts of Interest", journal:"BMJ", date:"2026-07-03", type:"news", cat:["all","pharmacy"], link:"https://doi.org/10.1136/bmj-2026-100181", summary:"FDA 胜肽類藥物諮詢委員會遭質疑委員存在利益衝突，恐影響相關法規決策的公信力。"},
-  {title:"Covid-19 Vaccine Study Pulled by US CDC Is Finally Published", journal:"BMJ", date:"2026-07-02", type:"news", cat:["all","id"], link:"https://doi.org/10.1136/bmj-2026-100157", summary:"一份先前遭美國 CDC 撤下的 COVID-19 疫苗研究終於正式發表，其結果重新受到關注與檢視。"},
-  {title:"Presurgery Exercise and Nutrition May Reduce Complications, Hospital Stays", journal:"JAMA", date:"2026-06-09", type:"research", cat:["all","sports"], link:"https://jamanetwork.com/journals/jama/fullarticle/2849297", summary:"術前運動與營養介入可能降低手術併發症發生率並縮短住院天數，支持將運動處方納入手術前準備計畫。"},
-  {title:"Rituximab versus Ocrelizumab in Newly Diagnosed Relapsing Multiple Sclerosis", journal:"N Engl J Med", date:"2026-07-02", type:"research", cat:["all","neuro"], link:"https://doi.org/10.1056/NEJMoa2600993", summary:"OVERLORD-MS 試驗比較 rituximab 與 ocrelizumab 治療新診斷復發型多發性硬化症的療效，為兩種抗CD20藥物的選擇提供頭對頭比較證據。"},
-  {title:"Adjuvant Pembrolizumab plus Belzutifan for Renal-Cell Carcinoma", journal:"N Engl J Med", date:"2026-07-02", type:"research", cat:["all","onco"], link:"https://doi.org/10.1056/NEJMoa2518245", summary:"LITESPARK-022 試驗評估 pembrolizumab 併用 belzutifan 作為腎細胞癌術後輔助治療的療效，可能改變高風險腎癌病人的輔助治療選擇。"},
-  {title:"Retraction: Avacopan for the Treatment of ANCA-Associated Vasculitis", journal:"N Engl J Med", date:"2026-06-29", type:"drugsafety", cat:["all","pharmacy"], link:"https://doi.org/10.1056/NEJMe2608684", summary:"《新英格蘭醫學期刊》正式撤回 2021 年發表的 avacopan 治療 ANCA 相關血管炎關鍵試驗論文，藥師應留意此藥證據基礎的重大變動並密切關注後續官方說明。"},
-
-  // ===== 心臟科 =====
-  {title:"Effects of Acoramidis on Kidney Function in Transthyretin Amyloid Cardiomyopathy", journal:"Circ Heart Fail", date:"2026-07-02", type:"research", cat:["cardio","renal"], link:"https://doi.org/10.1161/CIRCHEARTFAILURE.126.014656", summary:"評估 acoramidis 用於治療 transthyretin 類澱粉樣變性心肌病時對腎功能的影響，提供此藥長期使用之腎臟安全性資訊。"},
-  {title:"Role of the Kidney in Glucose Homeostasis: The Basis for Pharmacotherapy and Prevention of Cardiorenal Complications in Diabetes", journal:"Kidney Int", date:"2026-06-16", type:"review", cat:["renal","endo","pharmacy"], link:"https://doi.org/10.1016/j.kint.2026.02.045", summary:"回顧腎臟在葡萄糖恆定中的角色，作為 SGLT2 抑制劑等降血糖藥物治療與預防糖尿病心腎併發症的藥理基礎。"},
-  {title:"A Three-Year Randomized, Double-Blind, Placebo-Controlled Study of Lanreotide in Stage 2/3 Autosomal Dominant Polycystic Kidney Disease", journal:"Kidney Int", date:"2026-06-19", type:"research", cat:["renal","pharmacy"], link:"https://doi.org/10.1016/j.kint.2026.05.018", summary:"三年隨機雙盲安慰劑對照試驗評估 lanreotide 用於第2/3期體染色體顯性多囊腎病的療效，為體抑素類似物在此適應症的角色提供實證。"},
-  {title:"Respiratory Syncytial Virus Vaccination Induces Delayed but Robust Humoral and Cellular Immunity in Patients Receiving Hemodialysis", journal:"Kidney Int", date:"2026-06-16", type:"research", cat:["renal","id","pharmacy"], link:"https://doi.org/10.1016/j.kint.2026.04.038", summary:"血液透析病人接種呼吸道融合病毒（RSV）疫苗後產生延遲但穩健的體液與細胞免疫反應，支持在此高風險族群中接種RSV疫苗的價值。"},
-
-  // ===== 感染科 =====
-  {title:"Antibiotic Treatment Duration for Uncomplicated Monomicrobial Enterococcal Bloodstream Infection: Target Trial Emulation", journal:"Clin Infect Dis", date:"2026-07-03", type:"research", cat:["id"], link:"https://doi.org/10.1093/cid/ciag387", summary:"以目標試驗模擬法探討單純性單一菌種腸球菌菌血症的最適抗生素治療天數，有助於避免不必要的長療程。"},
-  {title:"Safety and Immunogenicity of the Live-Attenuated Quadrivalent Dengue Vaccine V181 Compared With Butantan-DV Among Healthy Adults in Brazil: Phase 2 Trial", journal:"Clin Infect Dis", date:"2026-07-01", type:"research", cat:["id"], link:"https://doi.org/10.1093/cid/ciag349", summary:"第2期試驗比較新型活性減毒四價登革熱疫苗 V181 與 Butantan-DV 於健康成人的安全性與免疫原性，為後續疫苗選擇提供參考。"},
-  {title:"Low Post-Treatment Recurrence After a Shortened All-oral Regimen for Pulmonary Rifampicin- or Multidrug-Resistant Tuberculosis in Individuals without Prior Second-Line Drug Exposure", journal:"Clin Infect Dis", date:"2026-07-01", type:"research", cat:["id","pharmacy"], link:"https://doi.org/10.1093/cid/ciag391", summary:"哈薩克研究顯示縮短療程之全口服抗藥性肺結核治療方案，於先前未暴露二線藥物之病人中復發率低，支持縮短療程的可行性。"},
-  {title:"Efficacy of WRSs2, a Live-Attenuated Shigella Sonnei Vaccine, Against Shigellosis in a Controlled Human Infection Model: Phase 2 Trial", journal:"Lancet Infect Dis", date:"2026-06-30", type:"research", cat:["id"], link:"https://doi.org/10.1016/S1473-3099(26)00224-0", summary:"第2期人體挑戰試驗顯示活性減毒疫苗 WRSs2 對志賀氏菌感染具保護效力，為志賀氏菌疫苗開發提供重要證據。"},
-  {title:"Efficacy, Safety, and Immunogenicity of an Escherichia Coli-Produced Nine-Valent Human Papillomavirus Vaccine: Phase 3 Trial", journal:"Lancet Infect Dis", date:"2026-06-30", type:"research", cat:["id"], link:"https://doi.org/10.1016/S1473-3099(26)00221-5", summary:"第3期試驗顯示大腸桿菌生產之九價人類乳突病毒（HPV）疫苗具良好療效、安全性與免疫原性，可作為子宮頸癌預防疫苗的新選項。"},
-  {title:"Nine-Valent Human Papillomavirus Vaccine: Implications for Cervical Elimination", journal:"Lancet Infect Dis", date:"2026-06-30", type:"news", cat:["id"], link:"https://doi.org/10.1016/S1473-3099(26)00256-2", summary:"評論指出九價 HPV 疫苗的問世對加速消除子宮頸癌具重要意義，惟仍須克服接種可近性等挑戰。"},
-  {title:"Community-Engaged Implementation Strategies to Increase Doxycycline Post-Exposure Prophylaxis Uptake Among Men Who Have Sex With Men in China (DoxyForward): Randomised Controlled Trial", journal:"Lancet Infect Dis", date:"2026-06-30", type:"research", cat:["id","pharmacy"], link:"https://doi.org/10.1016/S1473-3099(26)00231-8", summary:"社區參與式介入策略提升中國男男間性行為者使用 doxycycline 暴露後預防（PEP）的採用率，為藥物型性病預防策略的落地提供實證。"},
-
-  // ===== 內分泌科 =====
-  {title:"State Insulin Out-of-Pocket Cap Policies and Estimated Eligible Populations in the US, 2019–2026", journal:"Diabetes Care", date:"2026-06-30", type:"news", cat:["endo","pharmacy"], link:"https://doi.org/10.2337/dc26-0300", summary:"分析美國各州胰島素自付額上限政策的實施現況與受惠族群規模，凸顯藥物可負擔性政策對糖尿病病人用藥遵從性的影響。"},
-
-  // ===== 血液腫瘤科 =====
-  {title:"Differential Impact of PPIs and Antibiotics on Immunotherapy Efficacy After Chemoradiotherapy in NSCLC: PACIFIC Post-Hoc Analysis", journal:"Lancet Oncol", date:"2026-07-03", type:"research", cat:["onco","pharmacy"], link:"https://doi.org/10.1016/S1470-2045(26)00191-9", summary:"PACIFIC 試驗事後分析顯示同時使用氫離子幫浦抑制劑（PPI）與抗生素可能降低非小細胞肺癌病人接受免疫治療的療效，提醒臨床合併用藥時機的重要性。"},
-  {title:"Risk Prognostication After Hypomethylating Agents Combined With Venetoclax in AML: The PRISM Risk Model", journal:"J Clin Oncol", date:"2026-07-02", type:"research", cat:["onco"], link:"https://doi.org/10.1200/JCO-26-00347", summary:"提出 PRISM 風險預測模型，用於評估接受去甲基化藥物合併 venetoclax 治療的急性骨髓性白血病病人預後，有助於治療後風險分層。"},
-  {title:"Metabolic Modulation in Cancer Care: The Potential Role of Glucagon-Like Peptide-1 Receptor Agonists", journal:"J Clin Oncol", date:"2026-06-29", type:"review", cat:["onco","endo","pharmacy"], link:"https://doi.org/10.1200/JCO-26-00062", summary:"回顧 GLP-1 受體促效劑於腫瘤照護中代謝調節的潛在角色，探討其對癌症病人體重管理與整體預後的可能助益。"},
-  {title:"TRANSFORM-1 Phase 3 Study: Efficacy and Safety of Navitoclax plus Ruxolitinib in Patients With Untreated Myelofibrosis", journal:"Blood", date:"2026-06-30", type:"research", cat:["onco"], link:"https://doi.org/10.1182/blood.2025032360", summary:"TRANSFORM-1 第3期試驗評估 navitoclax 併用 ruxolitinib 治療未治療骨髓纖維化病人的療效與安全性，可能為此疾病帶來新的合併治療選項。"},
-  {title:"A Bone to Pick With Ferric Carboxymaltose", journal:"Blood", date:"2026-07-02", type:"news", cat:["pharmacy"], link:"https://doi.org/10.1182/blood.2026033929", summary:"評論文章探討靜脈鐵劑 ferric carboxymaltose 使用上的疑慮與相關副作用（低磷血症），提醒臨床使用時應留意相關監測。"},
-
-  // ===== 神經科 =====
-  {title:"Duchenne Muscular Dystrophy and Delandistrogene Moxeparvovec Gene Therapy in Children: Systematic Review and Meta-Analysis", journal:"Neurol Genet", date:"2026-07-01", type:"review", cat:["neuro","pharmacy"], link:"https://doi.org/10.1212/NXG.0000000000200408", summary:"系統性回顧與統合分析評估基因療法藥物 delandistrogene moxeparvovec 用於兒童 Duchenne 肌肉失養症的療效與安全性證據。"},
-
-  // ===== 胸腔科 =====
-  {title:"Three versus Six Weeks of Corticosteroids for Mild Immune-Related Pneumonitis: Randomized Trial", journal:"Am J Respir Crit Care Med", date:"2026-07-03", type:"research", cat:["pulm","onco","pharmacy"], link:"https://doi.org/10.1093/ajrccm/aamag349", summary:"隨機對照試驗比較輕度免疫相關性肺炎使用 3 週與 6 週類固醇療程的效果，結果可能支持縮短療程以減少類固醇相關副作用。"},
-  {title:"Septic Shock and GLP-1 Analogue Association in Real World - A Propensity Score Matched Analysis", journal:"Chest", date:"2026-06-19", type:"research", cat:["pulm","icu","endo","pharmacy"], link:"https://doi.org/10.1016/j.chest.2026.06.016", summary:"真實世界傾向分數配對分析探討使用 GLP-1 類似物與敗血性休克發生風險的關聯性，提供重症病人用藥安全性的參考。"},
-  {title:"How I Do It: De-escalation of Prostacyclin-Based Therapy in Patients Treated With Sotatercept", journal:"Chest", date:"2026-06-24", type:"review", cat:["pulm","pharmacy"], link:"https://doi.org/10.1016/j.chest.2026.06.021", summary:"分享對於使用 sotatercept 治療之肺動脈高壓病人，如何逐步降階前列環素類藥物治療的實務作法與注意事項。"},
-
-  // ===== 運動醫學 (運動處方例外，不要求含藥物) =====
-  {title:"Do Blood Flow Restriction Exercises Offer Additional Benefits When Compared to Conventional Exercises in Musculoskeletal Rehabilitation? A Systematic Review and Meta-Analysis", journal:"Br J Sports Med", date:"2026-07-03", type:"review", cat:["sports"], link:"https://doi.org/10.1136/bjsports-2025-111452", summary:"統合分析比較血流限制訓練與傳統運動處方在肌肉骨骼復健的額外效益，可作為擬定運動處方時的參考。"},
-  {title:"Enhancing Mountain Safety Through Personalised Exercise Prescription: The MOVE Project (PhD Academy Award)", journal:"Br J Sports Med", date:"2026-07-02", type:"news", cat:["sports"], link:"https://doi.org/10.1136/bjsports-2026-111995", summary:"MOVE 計畫透過個人化運動處方提升登山活動安全性，展現運動處方應用於高風險活動傷害預防的潛力。"},
-  {title:"Optimising Exercise Prescription for Cancer-Related Fatigue, Lean Mass, Physical Function and Muscle Strength in Women With Breast Cancer: Dose-Response Network Meta-Analysis", journal:"Br J Sports Med", date:"2026-06-23", type:"review", cat:["sports","onco"], link:"https://doi.org/10.1136/bjsports-2025-111276", summary:"劑量反應網絡統合分析比較不同運動處方對乳癌病人癌因性疲憊、肌肉量、體能與肌力的成效，提供臨床擬定運動處方時的實證依據。"},
-  {title:"GLP-1 Receptor Agonists and Weight-Loss Strategies for Individuals With Obesity and Hip or Knee Osteoarthritis: A Scoping Review", journal:"Br J Sports Med", date:"2026-06-25", type:"review", cat:["sports","endo","pharmacy"], link:"https://doi.org/10.1136/bjsports-2025-111225", summary:"範疇性回顧探討 GLP-1 受體促效劑與其他減重策略用於合併肥胖之髖或膝關節炎病人的角色與證據現況。"},
-
-  // ===== 老年科 =====
-  {title:"Off-Label Initiation of Gabapentin and Valproic Acid Among Long-Stay Nursing Home Residents With and Without Dementia", journal:"J Am Geriatr Soc", date:"2026-07-03", type:"research", cat:["geri","pharmacy"], link:"https://doi.org/10.1111/jgs.70574", summary:"分析長照機構住民中 gabapentin 與 valproic acid 適應症外（off-label）起始使用的情形，提醒藥師留意處方合理性與去處方化機會。"},
-  {title:"The DOAC-FRAIL Study: Prevalence of Deviant Direct Oral Anticoagulant Levels in Nursing Home Residents", journal:"J Am Geriatr Soc", date:"2026-07-02", type:"research", cat:["geri","pharmacy","cardio"], link:"https://doi.org/10.1111/jgs.70559", summary:"DOAC-FRAIL 研究發現長照機構住民中直接口服抗凝血劑血中濃度偏離預期範圍的比例不低，提示高齡衰弱族群劑量調整與監測的必要性。"},
-  {title:"Anticholinergic Medication Use in VA Long-Term Care Residents: Clinical Patterns and Opportunities for Deprescribing", journal:"J Am Geriatr Soc", date:"2026-06-30", type:"research", cat:["geri","pharmacy"], link:"https://doi.org/10.1111/jgs.70570", summary:"分析退伍軍人長照機構中抗膽鹼藥物使用型態，找出可行的去處方化切入點，以降低跌倒、認知功能下降等相關風險。"},
-  {title:"Interventions to Optimize Medication Management in Older Adults: An Umbrella Review of Systematic Reviews", journal:"J Am Geriatr Soc", date:"2026-06-24", type:"review", cat:["geri","pharmacy"], link:"https://doi.org/10.1111/jgs.70561", summary:"統合性回顧彙整多篇系統性回顧，比較各類藥物治療管理介入措施（如藥師介入、用藥審查）對高齡病人臨床結果的成效。"},
-
-  // ===== Guideline (跨專科整理，以藥物治療為核心者) =====
-  {title:"2026 ACC/AHA/AACVPR/ABC/ACPM/ADA/AGS/APhA/ASPC/NLA/PCNA Guideline on the Management of Dyslipidemia", journal:"Circulation", date:"2026-04-28", type:"guideline", cat:["guideline","cardio"], link:"https://doi.org/10.1161/CIR.0000000000001423", society:"ACC/AHA", summary:"最新血脂異常管理指引整合多學會共識，更新降血脂藥物治療目標與用藥選擇建議。"},
-  {title:"2026 AHA/ACC/ACCP/ACEP/CHEST/SCAI/SHM/SIR/SVM/SVN Guideline for Evaluation and Management of Acute Pulmonary Embolism in Adults", journal:"Circulation", date:"2026-03-24", type:"guideline", cat:["guideline","cardio","pulm"], link:"https://doi.org/10.1161/CIR.0000000000001415", society:"ACC/AHA", summary:"最新急性肺栓塞評估與治療指引更新抗凝血藥物選擇、劑量與治療期程建議。"},
-  {title:"Standards of Care in Diabetes-2026: Cardiovascular Disease and Risk Management", journal:"Diabetes Care", date:"2026-01-01", type:"guideline", cat:["guideline","endo","cardio"], link:"https://doi.org/10.2337/dc26-S010", society:"ADA", summary:"ADA 2026 糖尿病照護標準更新心血管疾病風險管理章節，聚焦降血糖藥物（如 GLP-1、SGLT2i）對心血管保護效益的用藥建議。"},
-  {title:"2025 IDSA Clinical Practice Guideline Update on COVID-19 Treatment: Pemivibart, Vilobelimab, Abatacept/Infliximab", journal:"Clin Infect Dis", date:"2026-01-16", type:"guideline", cat:["guideline","id"], link:"https://doi.org/10.1093/cid/ciaf424", society:"IDSA", summary:"IDSA 更新 COVID-19 治療指引，納入 pemivibart、vilobelimab 及 abatacept/infliximab 等藥物的使用建議。"},
-  {title:"2025 IDSA Clinical Practice Guideline Update on Histoplasmosis Treatment", journal:"Clin Infect Dis", date:"2026-01-16", type:"guideline", cat:["guideline","id"], link:"https://doi.org/10.1093/cid/ciaf256", society:"IDSA", summary:"IDSA 更新組織胞漿菌病治療指引，提供抗黴菌藥物選擇與療程建議之最新實證。"},
-  {title:"KDIGO 2026 Clinical Practice Guideline for the Management of Anemia in Chronic Kidney Disease", journal:"Kidney Int", date:"2026-01-01", type:"guideline", cat:["guideline","renal"], link:"https://doi.org/10.1016/j.kint.2025.06.006", society:"KDIGO", summary:"KDIGO 更新慢性腎臟病貧血管理指引，涵蓋紅血球生成刺激劑與鐵劑等藥物治療策略建議。"},
-  {title:"KDIGO Controversies Conference: Targeting B Cells in Immune-Mediated Kidney Diseases", journal:"Kidney Int", date:"2026-03-27", type:"guideline", cat:["guideline","renal"], link:"https://doi.org/10.1016/j.kint.2026.02.029", society:"KDIGO", summary:"KDIGO 爭議會議報告彙整以 B 細胞為標靶之藥物（如 rituximab 等）治療免疫相關腎臟疾病的現況與未來方向。"},
-
-  // ===== 藥物安全 / 藥局 (FDA Drug Safety Communications) =====
-  {title:"FDA Identifies Cases of Serious Liver Injury in Patients Taking Tavneos (avacopan) for ANCA-Associated Vasculitis", journal:"FDA Drug Safety Communication", date:"2026-03-31", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-identifies-cases-serious-liver-injury-patients-taking-tavneos-avacopan-severe-active-anti", summary:"FDA 提出 avacopan（Tavneos）可能引起嚴重肝損傷的警訊，使用此藥治療 ANCA 相關血管炎病人應加強肝功能監測。"},
-  {title:"FDA Requires Warning About Vitamin B6 Deficiency and Associated Seizures for Carbidopa/Levodopa Products", journal:"FDA Drug Safety Communication", date:"2026-03-20", type:"drugsafety", cat:["pharmacy","neuro"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-warning-about-vitamin-b6-deficiency-and-associated-seizures-drug-products-containing", summary:"FDA 要求 carbidopa/levodopa 藥品加註維生素 B6 缺乏及相關癲癇風險警語，提醒長期使用病人監測 B6 狀態。"},
-  {title:"FDA Requests Removal of Suicidal Behavior and Ideation Warning From GLP-1 Receptor Agonist Medications", journal:"FDA Drug Safety Communication", date:"2026-01-13", type:"drugsafety", cat:["pharmacy","endo"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requests-removal-suicidal-behavior-and-ideation-warning-glucagon-peptide-1-receptor-agonist-glp", summary:"FDA 要求移除 GLP-1 受體促效劑類藥品仿單中自殺行為與意念相關警語，反映累積安全性證據對原有警語的重新評估。"},
-  {title:"FDA to Recommend Additional, Earlier MRI Monitoring for Patients With Alzheimer's Disease Taking Leqembi (lecanemab)", journal:"FDA Drug Safety Communication", date:"2025-08-28", type:"drugsafety", cat:["pharmacy","neuro","geri"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-recommend-additional-earlier-mri-monitoring-patients-alzheimers-disease-taking-leqembi-lecanemab", summary:"FDA 建議 lecanemab（Leqembi）治療阿茲海默症病人應提早並增加 MRI 監測頻率，以及早偵測類澱粉相關影像異常（ARIA）風險。"},
-  {title:"FDA Removes REMS Program for the Antipsychotic Drug Clozapine", journal:"FDA Drug Safety Communication", date:"2025-08-27", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-removes-risk-evaluation-and-mitigation-strategy-rems-program-antipsychotic-drug-clozapine", summary:"FDA 取消抗精神病藥物 clozapine 的 REMS 風險評估與管控計畫，簡化其處方與調劑流程之行政要求。"},
-  {title:"FDA Requires Opioid Pain Medicine Manufacturers to Update Prescribing Information on Long-Term Use", journal:"FDA Drug Safety Communication", date:"2025-07-31", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requiring-opioid-pain-medicine-manufacturers-update-prescribing-information-regarding-long-term", summary:"FDA 要求鴉片類止痛藥製造商更新長期使用相關的仿單資訊，強化長期使用風險的告知。"},
-  {title:"FDA Requires Expanded Labeling About Weight Loss Risk in Patients Under 6 Taking Extended-Release Stimulants for ADHD", journal:"FDA Drug Safety Communication", date:"2025-06-30", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requires-expanded-labeling-about-weight-loss-risk-patients-younger-6-years-taking-extended", summary:"FDA 要求六歲以下兒童使用長效型 ADHD 刺激劑藥品應擴大標示體重減輕風險相關資訊。"},
-  {title:"FDA Adds Warning About Serious Risk of Heat-Related Complications With Antinausea Patch Transderm Scōp (scopolamine)", journal:"FDA Drug Safety Communication", date:"2025-06-18", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-adds-warning-about-serious-risk-heat-related-complications-antinausea-patch-transderm-scop", summary:"FDA 針對 scopolamine 抗暈貼片新增高溫相關嚴重併發症警語，提醒病人於炎熱環境使用時應注意的風險。"},
-  {title:"FDA Requires Warning About Rare but Severe Itching After Stopping Long-Term Use of Oral Allergy Medicines Cetirizine or Levocetirizine (Zyrtec, Xyzal)", journal:"FDA Drug Safety Communication", date:"2025-05-16", type:"drugsafety", cat:["pharmacy"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-requires-warning-about-rare-severe-itching-after-stopping-long-term-use-oral-allergy-medicines", summary:"FDA 要求 cetirizine 或 levocetirizine（Zyrtec、Xyzal 等）長期使用後停藥可能出現罕見但嚴重搔癢反應的警語，提醒藥師衛教病人停藥可能出現的戒斷症狀。"},
-  {title:"FDA Adds Boxed Warning About a Rare but Serious Allergic Reaction Called Anaphylaxis With the Multiple Sclerosis Medicine Glatiramer Acetate (Copaxone, Glatopa)", journal:"FDA Drug Safety Communication", date:"2025-01-22", type:"drugsafety", cat:["pharmacy","neuro"], link:"https://www.fda.gov/drugs/drug-safety-communications/fda-adds-boxed-warning-about-rare-serious-allergic-reaction-called-anaphylaxis-multiple-sclerosis", summary:"FDA 為多發性硬化症藥物 glatiramer acetate（Copaxone、Glatopa）加註嚴重過敏反應（anaphylaxis）的黑框警語，提醒用藥前後應留意過敏徵象。"},
-];
-
-const TABS = [
-  {key:"all", label:"全部"},
-  {key:"guideline", label:"Guideline"},
-  {key:"pharmacy", label:"藥物安全"},
-  {key:"cardio", label:"心臟科"},
-  {key:"id", label:"感染科"},
-  {key:"endo", label:"內分泌科"},
-  {key:"onco", label:"血液腫瘤科"},
-  {key:"renal", label:"腎臟科"},
-  {key:"neuro", label:"神經科"},
-  {key:"pulm", label:"胸腔科"},
-  {key:"icu", label:"重症加護"},
-  {key:"geri", label:"老年科"},
-  {key:"sports", label:"運動醫學"},
-];
-
-const CAT_LABEL = Object.fromEntries(TABS.map(t => [t.key, t.label]));
-const TYPE_LABEL = {research:"研究", review:"文獻回顧", guideline:"GUIDELINE", drugsafety:"藥物安全", news:"新聞"};
-
-// 僅納入近2年內文章（從瀏覽當下往回推2年，動態計算，不受 LAST_UPDATED 影響）
-const CUTOFF_DATE = (() => { const d = new Date(); d.setFullYear(d.getFullYear() - 2); return d; })();
-const VISIBLE_ARTICLES = ARTICLES.filter(a => new Date(a.date) >= CUTOFF_DATE);
-
-let activeTab = "all";
-let searchTerm = "";
-
-function countForTab(key) {
-  if (key === "all") return VISIBLE_ARTICLES.length;
-  return VISIBLE_ARTICLES.filter(a => a.cat.includes(key)).length;
-}
-
-function renderTabs() {
-  const el = document.getElementById("tabs");
-  el.innerHTML = "";
-  TABS.forEach(t => {
-    const d = document.createElement("div");
-    d.className = "tab" + (t.key === activeTab ? " active" : "");
-    d.innerHTML = t.label + ' <span class="count">' + countForTab(t.key) + '</span>';
-    d.onclick = () => { activeTab = t.key; renderTabs(); renderList(); };
-    el.appendChild(d);
+  document.querySelectorAll('.tab-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.remove('active'); });
+      document.querySelectorAll('.tab-panel').forEach(function(p) { p.classList.remove('active'); });
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
   });
-}
 
-function renderList() {
-  const listEl = document.getElementById("list");
-  const emptyEl = document.getElementById("emptyMsg");
-  let items = VISIBLE_ARTICLES.filter(a => activeTab === "all" || a.cat.includes(activeTab));
-  if (searchTerm.trim()) {
-    const q = searchTerm.trim().toLowerCase();
-    items = items.filter(a =>
-      a.title.toLowerCase().includes(q) ||
-      a.journal.toLowerCase().includes(q) ||
-      (a.society && a.society.toLowerCase().includes(q)) ||
-        (a.summary && a.summary.toLowerCase().includes(q))
-    );
+  document.querySelectorAll('.specialty-head').forEach(function(head) {
+    head.addEventListener('click', function() {
+      head.closest('.specialty').classList.toggle('expanded');
+    });
+  });
+
+  // 📌 What's New分頁：自行拖曳調整科別優先順序，僅這次瀏覽/直到下次重新產生儀表板生效
+  (function() {
+    var wnPanel = document.getElementById('tab-whatsnew');
+    if (!wnPanel) return;
+    var container = wnPanel; // .specialty 直接是 tab-whatsnew 的子元素
+    var draggedEl = null;
+
+    function getReorderable() {
+      // 只包含真正的專科區塊，排除「📦 已隱藏」（永遠固定在最下方，不能被拖曳、也不能被拖進去）
+      return Array.prototype.filter.call(
+        container.querySelectorAll(':scope > .specialty'),
+        function(el) { return el.id !== 'wn-hidden'; }
+      );
+    }
+
+    getReorderable().forEach(function(sp) {
+      sp.setAttribute('draggable', 'true');
+
+      var head = sp.querySelector('.specialty-head');
+      var left = head.querySelector('.left');
+      var handle = document.createElement('span');
+      handle.className = 'wn-drag-handle';
+      handle.title = '拖曳調整這個專科的優先順序';
+      handle.textContent = '⠿';
+      left.insertBefore(handle, left.firstChild);
+
+      sp.addEventListener('dragstart', function(e) {
+        draggedEl = sp;
+        sp.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', sp.id); } catch (err) {}
+      });
+      sp.addEventListener('dragend', function() {
+        sp.classList.remove('dragging');
+        getReorderable().forEach(function(el) {
+          el.classList.remove('drag-over-top', 'drag-over-bottom');
+        });
+        draggedEl = null;
+      });
+      sp.addEventListener('dragover', function(e) {
+        if (!draggedEl || draggedEl === sp) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        var rect = sp.getBoundingClientRect();
+        var before = (e.clientY - rect.top) < (rect.height / 2);
+        sp.classList.toggle('drag-over-top', before);
+        sp.classList.toggle('drag-over-bottom', !before);
+      });
+      sp.addEventListener('dragleave', function() {
+        sp.classList.remove('drag-over-top', 'drag-over-bottom');
+      });
+      sp.addEventListener('drop', function(e) {
+        if (!draggedEl || draggedEl === sp) return;
+        e.preventDefault();
+        var rect = sp.getBoundingClientRect();
+        var before = (e.clientY - rect.top) < (rect.height / 2);
+        if (before) {
+          container.insertBefore(draggedEl, sp);
+        } else {
+          container.insertBefore(draggedEl, sp.nextElementSibling);
+        }
+        sp.classList.remove('drag-over-top', 'drag-over-bottom');
+      });
+    });
+  })();
+
+  document.querySelectorAll('.btn-copy').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var text = btn.getAttribute('data-copy');
+      navigator.clipboard.writeText(text).then(function() {
+        var original = btn.textContent;
+        btn.textContent = '✓ 已複製，貼到對話視窗吧';
+        btn.classList.add('copied');
+        setTimeout(function() {
+          btn.textContent = original;
+          btn.classList.remove('copied');
+        }, 2500);
+      });
+    });
+  });
+
+  // 略過一則文字內含篇數的計數標籤（例如「2 篇建議更新」「10 篇」），把數字加1或減1
+  function adjustCountLabel(el, delta) {
+    if (!el) return;
+    el.textContent = el.textContent.replace(/\d+/, function(n) {
+      return Math.max(0, parseInt(n, 10) + delta);
+    });
   }
-  items = items.slice().sort((a,b) => b.date.localeCompare(a.date));
+  function decrementCountLabel(el) { adjustCountLabel(el, -1); }
+  function incrementCountLabel(el) { adjustCountLabel(el, 1); }
 
-  listEl.innerHTML = "";
-  emptyEl.style.display = items.length ? "none" : "block";
-
-  items.forEach(a => {
-    const card = document.createElement("div");
-    card.className = "card " + a.type;
-    const otherCats = a.cat.filter(c => c !== "all" && c !== activeTab);
-    card.innerHTML = `
-      <a class="title-link" href="${a.link}" target="_top" rel="noopener noreferrer">${a.title}</a>
-      <div class="meta">
-        <span class="journal">${a.journal}</span>
-        <span>·</span>
-        <span>${a.date}</span>
-        <span class="badge ${a.type}">${TYPE_LABEL[a.type] || a.type}</span>
-        ${a.society ? '<span class="badge guideline">' + a.society + '</span>' : ''}
-      </div>
-      ${a.summary ? '<div class="summary">' + a.summary + '</div>' : ''}
-      ${otherCats.length ? '<div class="cat-tags">' + otherCats.map(c => '<span class="cat-tag">' + (CAT_LABEL[c]||c) + '</span>').join('') + '</div>' : ''}
-    `;
-    listEl.appendChild(card);
+  // 🚫略過（筆記更新分頁）— 純前端隱藏，不複製任何東西、不需要記住
+  document.querySelectorAll('.btn-skip').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var card = btn.closest('.card');
+      var countEl = card ? card.closest('section.dept').querySelector('.dept-head .count') : null;
+      if (card) {
+        card.style.transition = 'opacity .2s ease';
+        card.style.opacity = '0';
+        setTimeout(function() {
+          card.remove();
+          decrementCountLabel(countEl);
+        }, 200);
+      }
+    });
   });
-}
 
-document.getElementById("search").addEventListener("input", (e) => {
-  searchTerm = e.target.value;
-  renderList();
-});
-document.getElementById("updatedLabel").textContent = "上次更新：" + LAST_UPDATED;
+  // 🚫隱藏／↩️取消隱藏（What's New分頁）— 移到最下方「已隱藏」區塊，可隨時移回原專科
+  // 跨掃描記憶：下次請我重新產生儀表板時，會依標題比對把仍在#wn-hidden-list裡的項目帶到新版（見檔案開頭methodology note第11點）
+  (function() {
+    var hiddenSection = document.getElementById('wn-hidden');
+    var hiddenList = document.getElementById('wn-hidden-list');
+    var hiddenCountBadge = hiddenSection ? hiddenSection.querySelector('.count-badge') : null;
+    if (!hiddenSection || !hiddenList) return;
 
-renderTabs();
-renderList();
+    // 建立每個專科的顏色／名稱查找表，供隱藏時標記來源用
+    var specialtyMeta = {};
+    document.querySelectorAll('#tab-whatsnew .specialty').forEach(function(sp) {
+      if (sp.id === 'wn-hidden') return;
+      var dot = sp.querySelector('.dept-dot');
+      var h2 = sp.querySelector('h2');
+      specialtyMeta[sp.id] = {
+        color: dot ? dot.style.background : 'var(--text-muted)',
+        name: h2 ? h2.textContent.trim().replace(/\s*\(.*?\)\s*$/, '') : ''
+      };
+    });
+
+    document.querySelectorAll('.wn-hide-item').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        var li = btn.closest('li');
+        if (!li) return;
+
+        if (btn.dataset.state === 'active') {
+          // 隱藏：記住來源專科，加上來源標籤，移到最下方已隱藏區
+          var originSpecialty = btn.closest('.specialty');
+          if (!originSpecialty) return;
+          li.dataset.origin = originSpecialty.id;
+
+          var meta = specialtyMeta[originSpecialty.id] || { color: 'var(--text-muted)', name: '' };
+          var tag = document.createElement('span');
+          tag.className = 'wn-origin-tag';
+          tag.style.background = meta.color;
+          tag.textContent = meta.name;
+          li.insertBefore(tag, li.firstChild);
+
+          var originCountBadge = originSpecialty.querySelector('.count-badge');
+          decrementCountLabel(originCountBadge);
+
+          hiddenList.appendChild(li);
+          incrementCountLabel(hiddenCountBadge);
+
+          btn.dataset.state = 'hidden';
+          btn.title = '取消隱藏，移回原本的專科分類';
+        } else {
+          // 取消隱藏：移回原專科清單，移除來源標籤
+          var originEl = li.dataset.origin ? document.getElementById(li.dataset.origin) : null;
+          var tagEl = li.querySelector('.wn-origin-tag');
+          if (tagEl) tagEl.remove();
+
+          decrementCountLabel(hiddenCountBadge);
+
+          if (originEl) {
+            var originUl = originEl.querySelector('.specialty-body ul');
+            if (originUl) {
+              originUl.appendChild(li);
+              incrementCountLabel(originEl.querySelector('.count-badge'));
+            } else {
+              hiddenList.removeChild(li); // 找不到原專科清單時，至少從已隱藏移除避免卡住
+            }
+          } else {
+            hiddenList.removeChild(li);
+          }
+
+          btn.dataset.state = 'active';
+          btn.title = '隱藏，移到最下方「已隱藏」（下次重新產生儀表板時會記住，除非妳按了取消隱藏）';
+        }
+      });
+    });
+  })();
+
 </script>
 
 </body>
